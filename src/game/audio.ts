@@ -17,6 +17,7 @@ export class RacingAudioEngine {
   private compressor: DynamicsCompressorNode | null = null;
   private masterGain: GainNode | null = null;
   private musicGain: GainNode | null = null;
+  private sfxGain: GainNode | null = null;
   private engineOscA: OscillatorNode | null = null;
   private engineOscB: OscillatorNode | null = null;
   private engineSub: OscillatorNode | null = null;
@@ -32,6 +33,8 @@ export class RacingAudioEngine {
   private initialized = false;
   private muted = false;
   private masterVolume = 0.85;
+  private musicVolume = 0.72;
+  private sfxVolume = 0.88;
   private lastGear = 1;
   private musicMode: MusicMode = 'menu';
   private musicTimer: number | null = null;
@@ -75,9 +78,15 @@ export class RacingAudioEngine {
 
       // Dedicated music bus (slightly ducked during race so engine + combat punch through)
       const musicGain = ctx.createGain();
-      musicGain.gain.value = this.musicMode === 'off' ? 0.0001 : 0.34;
+      musicGain.gain.value = this.musicMode === 'off' ? 0.0001 : this.getTargetMusicGain();
       musicGain.connect(master);
       this.musicGain = musicGain;
+
+      // Dedicated SFX & Engine bus
+      const sfxGain = ctx.createGain();
+      sfxGain.gain.value = this.sfxVolume;
+      sfxGain.connect(master);
+      this.sfxGain = sfxGain;
 
       // Engine harmonic stack
       const engFilter = ctx.createBiquadFilter();
@@ -88,7 +97,7 @@ export class RacingAudioEngine {
       const engGain = ctx.createGain();
       engGain.gain.value = 0.0001;
       engFilter.connect(engGain);
-      engGain.connect(master);
+      engGain.connect(sfxGain);
 
       const oscA = ctx.createOscillator();
       oscA.type = 'sawtooth';
@@ -127,7 +136,7 @@ export class RacingAudioEngine {
       const turboGain = ctx.createGain();
       turboGain.gain.value = 0.0001;
       turbo.connect(turboGain);
-      turboGain.connect(master);
+      turboGain.connect(sfxGain);
       turbo.start();
       this.turboOsc = turbo;
       this.turboGain = turboGain;
@@ -153,7 +162,7 @@ export class RacingAudioEngine {
       screechGain.gain.value = 0.0001;
       screechSrc.connect(screechFilter);
       screechFilter.connect(screechGain);
-      screechGain.connect(master);
+      screechGain.connect(sfxGain);
       screechSrc.start();
       this.screechFilter = screechFilter;
       this.screechGain = screechGain;
@@ -170,7 +179,7 @@ export class RacingAudioEngine {
       rainGain.gain.value = 0.0001;
       rainSrc.connect(rainFilter);
       rainFilter.connect(rainGain);
-      rainGain.connect(master);
+      rainGain.connect(sfxGain);
       rainSrc.start();
       this.rainGain = rainGain;
 
@@ -185,7 +194,7 @@ export class RacingAudioEngine {
       nitroGain.gain.value = 0.0001;
       nitroSrc.connect(nitroFilter);
       nitroFilter.connect(nitroGain);
-      nitroGain.connect(master);
+      nitroGain.connect(sfxGain);
       nitroSrc.start();
       this.nitroGain = nitroGain;
 
@@ -211,15 +220,18 @@ export class RacingAudioEngine {
     }
   }
 
+  private getTargetMusicGain(): number {
+    const base = this.musicMode === 'off' ? 0 : this.musicMode === 'menu' ? 0.44 : this.musicMode === 'battle' ? 0.38 : 0.34;
+    return Math.max(0.0001, base * this.musicVolume);
+  }
+
   public setMusicMode(mode: MusicMode) {
     if (this.musicMode !== mode) {
       this.musicMode = mode;
       this.musicStep = 0;
     }
     if (this.musicGain && this.ctx) {
-      const target =
-        mode === 'off' ? 0.0001 : mode === 'menu' ? 0.36 : mode === 'battle' ? 0.32 : 0.28;
-      this.musicGain.gain.setTargetAtTime(target, this.ctx.currentTime, 0.25);
+      this.musicGain.gain.setTargetAtTime(this.getTargetMusicGain(), this.ctx.currentTime, 0.25);
     }
     if (this.initialized) {
       this.ensureMusicTimer();
@@ -350,6 +362,24 @@ export class RacingAudioEngine {
     }
   }
 
+  public setMusicVolume(volume: number) {
+    this.musicVolume = Math.max(0, Math.min(1, volume));
+    if (this.musicGain && this.ctx) {
+      this.musicGain.gain.setTargetAtTime(this.getTargetMusicGain(), this.ctx.currentTime, 0.08);
+    }
+  }
+
+  public setSfxVolume(volume: number) {
+    this.sfxVolume = Math.max(0, Math.min(1, volume));
+    if (this.sfxGain && this.ctx) {
+      this.sfxGain.gain.setTargetAtTime(Math.max(0.0001, this.sfxVolume), this.ctx.currentTime, 0.05);
+    }
+  }
+
+  private getSfxTarget(): AudioNode | null {
+    return this.sfxGain || this.masterGain;
+  }
+
   public updateTelemetry(params: {
     active: boolean;
     rpmRatio: number;
@@ -429,7 +459,9 @@ export class RacingAudioEngine {
     g.gain.setValueAtTime(0.22, t);
     g.gain.exponentialRampToValueAtTime(0.001, t + 0.09);
     osc.connect(g);
-    g.connect(this.masterGain);
+    const out = this.getSfxTarget();
+    if (!out) return;
+    g.connect(out);
     osc.start(t);
     osc.stop(t + 0.1);
   }
@@ -446,7 +478,9 @@ export class RacingAudioEngine {
     g.gain.setValueAtTime(0.32 * clamped, t);
     g.gain.exponentialRampToValueAtTime(0.001, t + 0.18);
     osc.connect(g);
-    g.connect(this.masterGain);
+    const out = this.getSfxTarget();
+    if (!out) return;
+    g.connect(out);
     osc.start(t);
     osc.stop(t + 0.2);
   }
@@ -461,7 +495,9 @@ export class RacingAudioEngine {
     g.gain.setValueAtTime(isGo ? 0.26 : 0.18, t);
     g.gain.exponentialRampToValueAtTime(0.001, t + (isGo ? 0.34 : 0.16));
     osc.connect(g);
-    g.connect(this.masterGain);
+    const out = this.getSfxTarget();
+    if (!out) return;
+    g.connect(out);
     osc.start(t);
     osc.stop(t + (isGo ? 0.36 : 0.18));
   }
@@ -480,7 +516,9 @@ export class RacingAudioEngine {
       g.gain.setValueAtTime(0.2, start);
       g.gain.exponentialRampToValueAtTime(0.001, start + 0.45);
       osc.connect(g);
-      g.connect(this.masterGain);
+      const out = this.getSfxTarget();
+    if (!out) return;
+    g.connect(out);
       osc.start(start);
       osc.stop(start + 0.48);
     });
@@ -497,7 +535,9 @@ export class RacingAudioEngine {
     g.gain.setValueAtTime(0.09, t);
     g.gain.exponentialRampToValueAtTime(0.001, t + 0.04);
     osc.connect(g);
-    g.connect(this.masterGain);
+    const out = this.getSfxTarget();
+    if (!out) return;
+    g.connect(out);
     osc.start(t);
     osc.stop(t + 0.05);
   }
@@ -513,7 +553,9 @@ export class RacingAudioEngine {
     g.gain.setValueAtTime(0.18, t);
     g.gain.exponentialRampToValueAtTime(0.001, t + 0.08);
     osc.connect(g);
-    g.connect(this.masterGain);
+    const out = this.getSfxTarget();
+    if (!out) return;
+    g.connect(out);
     osc.start(t);
     osc.stop(t + 0.09);
   }
@@ -530,7 +572,9 @@ export class RacingAudioEngine {
     g.gain.setValueAtTime(0.26, t);
     g.gain.exponentialRampToValueAtTime(0.001, t + 0.36);
     osc.connect(g);
-    g.connect(this.masterGain);
+    const out = this.getSfxTarget();
+    if (!out) return;
+    g.connect(out);
     osc.start(t);
     osc.stop(t + 0.38);
   }
@@ -546,7 +590,9 @@ export class RacingAudioEngine {
     g.gain.setValueAtTime(0.45, t);
     g.gain.exponentialRampToValueAtTime(0.001, t + 0.46);
     osc.connect(g);
-    g.connect(this.masterGain);
+    const out = this.getSfxTarget();
+    if (!out) return;
+    g.connect(out);
     osc.start(t);
     osc.stop(t + 0.48);
   }
@@ -562,7 +608,9 @@ export class RacingAudioEngine {
     g.gain.setValueAtTime(0.28, t);
     g.gain.exponentialRampToValueAtTime(0.001, t + 0.24);
     osc.connect(g);
-    g.connect(this.masterGain);
+    const out = this.getSfxTarget();
+    if (!out) return;
+    g.connect(out);
     osc.start(t);
     osc.stop(t + 0.26);
   }
@@ -580,7 +628,9 @@ export class RacingAudioEngine {
       g.gain.setValueAtTime(0.2, s);
       g.gain.exponentialRampToValueAtTime(0.001, s + 0.24);
       osc.connect(g);
-      g.connect(this.masterGain);
+      const out = this.getSfxTarget();
+    if (!out) return;
+    g.connect(out);
       osc.start(s);
       osc.stop(s + 0.26);
     });
@@ -597,7 +647,9 @@ export class RacingAudioEngine {
     g.gain.setValueAtTime(0.18, t);
     g.gain.exponentialRampToValueAtTime(0.001, t + 0.18);
     osc.connect(g);
-    g.connect(this.masterGain);
+    const out = this.getSfxTarget();
+    if (!out) return;
+    g.connect(out);
     osc.start(t);
     osc.stop(t + 0.2);
   }

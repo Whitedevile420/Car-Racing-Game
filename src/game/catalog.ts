@@ -40,13 +40,18 @@ export function createDefaultSettings(): GameSettings {
     showMinimap: true,
     graphicsQuality: 'balanced',
     weatherEffects: true,
-    masterVolume: 0.55,
+    masterVolume: 0.72,
+    musicVolume: 0.72,
+    sfxVolume: 0.88,
     defaultCamera: 'chase',
     raceLaps: 3,
     raceOpponents: 5,
     raceAiSkill: 0.86,
     plateText: 'DK-01',
     autoAccelerate: false,
+    tiltSteering: false,
+    serverUrl: '',
+    language: 'en',
   };
 }
 
@@ -359,12 +364,34 @@ export const TRACKS: TrackSpec[] = [
       { x: -6, y: 0, z: 42 },
     ],
   },
+  {
+    id: 'arena',
+    name: 'Vortex Yard',
+    region: 'Combat Arena',
+    lengthLabel: 'Open Yard',
+    defaultWeather: 'dusk',
+    defaultLaps: 3,
+    roadWidth: 16,
+    theme: 'arena',
+    isArena: true,
+    isNew: true,
+    description: 'Open GTA-style combat yard with stunt ramps, cargo cover, and 360-degree battle lanes.',
+    controlPoints: [
+      { x: 0, y: 0, z: 54 },
+      { x: -54, y: 0, z: 54 },
+      { x: -54, y: 0, z: -54 },
+      { x: 0, y: 0, z: -54 },
+      { x: 54, y: 0, z: -54 },
+      { x: 54, y: 0, z: 54 },
+    ],
+  },
 ];
 
 export const TRACK_BY_ID: Record<TrackId, TrackSpec> = {
   solaris: TRACKS[0],
   shinjuku: TRACKS[1],
   nordic: TRACKS[2],
+  arena: TRACKS[3],
 };
 
 export const CAREER_EVENTS: CareerEvent[] = [
@@ -519,6 +546,13 @@ export const CONTENT_UPDATES: ContentUpdateItem[] = [
     summary: 'Rain spray particles, headlight beams, and dynamic braking grip.',
     dateLabel: 'Patch 4.2',
   },
+  {
+    id: 'u5',
+    tag: 'Arena',
+    title: 'Vortex Yard Combat Arena',
+    summary: 'Open yard with stunt ramps, cover blocks, Armored Plating & Rocket Rack upgrades.',
+    dateLabel: 'New',
+  },
 ];
 
 export const AI_DRIVERS: Array<{ name: string; carId: CarId; color: string }> = [
@@ -546,7 +580,7 @@ export function createDefaultCustomization(color = '#d97706', accentColor = '#fe
 }
 
 export function createDefaultUpgrades(): UpgradeLevels {
-  return { engine: 0, turbo: 0, tires: 0, brakes: 0 };
+  return { engine: 0, turbo: 0, tires: 0, brakes: 0, armor: 0, weapons: 0, rockets: 0 };
 }
 
 export function generateSaveCode(): string {
@@ -607,6 +641,15 @@ export function normalizeProfile(raw: Partial<PlayerProfile> | null | undefined,
       };
     });
   }
+  const mergedUpgrades = { ...base.upgrades };
+  if (raw.upgrades) {
+    (Object.keys(base.upgrades) as CarId[]).forEach((carId) => {
+      mergedUpgrades[carId] = {
+        ...base.upgrades[carId],
+        ...(raw.upgrades?.[carId] || {}),
+      };
+    });
+  }
   return {
     ...base,
     ...raw,
@@ -615,10 +658,7 @@ export function normalizeProfile(raw: Partial<PlayerProfile> | null | undefined,
       ...(raw.settings || {}),
     },
     customizations: mergedCustom,
-    upgrades: {
-      ...base.upgrades,
-      ...(raw.upgrades || {}),
-    },
+    upgrades: mergedUpgrades,
   };
 }
 

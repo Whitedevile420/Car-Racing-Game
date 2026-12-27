@@ -157,6 +157,7 @@ export function MultiplayerPanel({
   onSwitchTeam,
   onStartRace,
   onStartOfflineBattle,
+  onReconnectServer,
   onClose,
 }: {
   profile: PlayerProfile;
@@ -175,14 +176,16 @@ export function MultiplayerPanel({
   onSwitchTeam: (team: 'red' | 'blue') => void;
   onStartRace: () => void;
   onStartOfflineBattle: (trackId: TrackId, weatherId: WeatherId, mode: 'battle' | 'team_battle') => void;
+  onReconnectServer?: (url: string) => void;
   onClose: () => void;
 }) {
   const [roomName, setRoomName] = useState(`${profile.driverName.split(' ')[0]}'s Squad`);
-  const [trackId, setTrackId] = useState<TrackId>('solaris');
+  const [trackId, setTrackId] = useState<TrackId>('arena');
   const [weatherId, setWeatherId] = useState<WeatherId>('dusk');
   const [laps, setLaps] = useState(3);
   const [roomMode, setRoomMode] = useState<RoomMode>('team_battle');
   const [joinCode, setJoinCode] = useState(initialInviteCode || '');
+  const [serverDraft, setServerDraft] = useState(profile.settings.serverUrl || '');
   const [copiedCode, setCopiedCode] = useState(false);
   const [copiedLink, setCopiedLink] = useState(false);
 
@@ -247,6 +250,28 @@ export function MultiplayerPanel({
           {mpError && (
             <div className="text-xs text-red-300 bg-red-500/10 border border-red-500/30 px-4 py-2 rounded-sm">
               {mpError}
+            </div>
+          )}
+
+          {!connected && onReconnectServer && (
+            <div className="p-3 bg-amber-500/[0.08] border border-amber-500/35 rounded-sm flex flex-col sm:flex-row sm:items-center gap-2">
+              <div className="text-[11px] text-amber-200 shrink-0 font-semibold">
+                APK Server URL:
+              </div>
+              <input
+                type="url"
+                value={serverDraft}
+                onChange={(e) => setServerDraft(e.target.value)}
+                placeholder="https://your-game-server.com"
+                className="flex-1 bg-black/50 border border-white/15 px-2.5 py-1.5 text-xs text-white rounded-sm outline-none"
+              />
+              <button
+                type="button"
+                onClick={() => onReconnectServer(serverDraft.trim())}
+                className="px-4 py-1.5 text-xs font-bold bg-amber-500 hover:bg-amber-400 text-black rounded-sm cursor-pointer shrink-0"
+              >
+                Connect Live Server
+              </button>
             </div>
           )}
 

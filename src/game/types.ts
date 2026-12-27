@@ -1,4 +1,4 @@
-export type TrackId = 'solaris' | 'shinjuku' | 'nordic';
+export type TrackId = 'solaris' | 'shinjuku' | 'nordic' | 'arena';
 export type WeatherId = 'clear' | 'dusk' | 'rain' | 'snow';
 export type CarId = 'valkyrie' | 'monza' | 'kuroha' | 'apexx';
 export type SpoilerStyle = 'none' | 'lip' | 'gt' | 'swan';
@@ -30,6 +30,8 @@ export type PlateStyle = 'dark' | 'white' | 'gold' | 'electric';
 export type UnderglowColor = 'off' | 'amber' | 'red' | 'cyan' | 'emerald' | 'purple';
 export type RideHeight = 'standard' | 'lowered' | 'slammed';
 
+export type LanguageId = 'en' | 'hi';
+
 export interface GameSettings {
   accentTheme: AccentThemeId;
   speedUnit: SpeedUnit;
@@ -39,12 +41,17 @@ export interface GameSettings {
   graphicsQuality: GraphicsQuality;
   weatherEffects: boolean;
   masterVolume: number; // 0..1
+  musicVolume: number; // 0..1
+  sfxVolume: number; // 0..1
   defaultCamera: CameraMode;
   raceLaps: number; // 1..5
   raceOpponents: number; // 0..5
   raceAiSkill: number; // 0.72..1.04
   plateText: string;
   autoAccelerate: boolean;
+  tiltSteering: boolean;
+  serverUrl: string;
+  language: LanguageId;
 }
 
 export type PlatformKind = 'PC' | 'Mobile';
@@ -96,6 +103,9 @@ export interface UpgradeLevels {
   turbo: number; // 0..3
   tires: number; // 0..3
   brakes: number; // 0..3
+  armor: number; // 0..3
+  weapons: number; // 0..3
+  rockets: number; // 0..3
 }
 
 export interface TrackSpec {
@@ -106,7 +116,8 @@ export interface TrackSpec {
   defaultWeather: WeatherId;
   defaultLaps: number;
   roadWidth: number;
-  theme: 'coast' | 'city' | 'alpine';
+  theme: 'coast' | 'city' | 'alpine' | 'arena';
+  isArena?: boolean;
   isNew?: boolean;
   description: string;
   controlPoints: Vec3[];

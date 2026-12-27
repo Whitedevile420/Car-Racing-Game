@@ -1,11 +1,13 @@
 import { useState } from 'react';
 import { RotateCcw, Sliders, X } from 'lucide-react';
 import { ACCENT_THEMES, BRAND_NAME, createDefaultSettings } from '../game/catalog';
+import { t } from '../game/i18n';
 import type {
   AccentThemeId,
   CameraMode,
   GameSettings,
   GraphicsQuality,
+  LanguageId,
   SpeedUnit,
   TouchControlMode,
 } from '../game/types';
@@ -13,8 +15,10 @@ import type {
 interface SettingsPanelProps {
   settings: GameSettings;
   driverName: string;
+  serverConnected?: boolean;
   onUpdateSettings: (patch: Partial<GameSettings>) => void;
   onUpdateDriverName: (name: string) => void;
+  onReconnectServer?: (url: string) => void;
   onClose: () => void;
 }
 
@@ -30,12 +34,33 @@ const AI_PRESETS = [
 export function SettingsPanel({
   settings,
   driverName,
+  serverConnected = false,
   onUpdateSettings,
   onUpdateDriverName,
+  onReconnectServer,
   onClose,
 }: SettingsPanelProps) {
   const [tab, setTab] = useState<SettingsTab>('controls');
+  const [serverDraft, setServerDraft] = useState(settings.serverUrl || '');
   const accent = ACCENT_THEMES[settings.accentTheme] || ACCENT_THEMES.amber;
+  const lang = settings.language;
+
+  const handleToggleTilt = async () => {
+    const next = !settings.tiltSteering;
+    if (next && typeof DeviceOrientationEvent !== 'undefined') {
+      const maybeReq = (DeviceOrientationEvent as unknown as { requestPermission?: () => Promise<string> })
+        .requestPermission;
+      if (typeof maybeReq === 'function') {
+        try {
+          const perm = await maybeReq();
+          if (perm !== 'granted') return;
+        } catch {
+          return;
+        }
+      }
+    }
+    onUpdateSettings({ tiltSteering: next });
+  };
 
   return (
     <div className="fixed inset-0 z-40 flex items-center justify-center safe-pad-screen bg-[#06070a]/82">
@@ -239,10 +264,10 @@ export function SettingsPanel({
               </div>
 
               {/* Auto-Accelerate for smooth Android driving */}
-              <div className="p-4 border border-white/10 bg-white/[0.02] rounded-sm flex items-center justify-between gap-4 md:col-span-2">
+              <div className="p-4 border border-white/10 bg-white/[0.02] rounded-sm flex items-center justify-between gap-4">
                 <div>
                   <div className="text-xs font-semibold text-slate-200">Auto-Accelerate (Easy Mobile Mode)</div>
-                  <div className="text-[11px] text-slate-400">Car accelerates smoothly automatically — just steer, brake, drift, and hit nitro</div>
+                  <div className="text-[11px] text-slate-400">Car accelerates automatically — steer, brake & nitro</div>
                 </div>
                 <button
                   type="button"
@@ -256,6 +281,54 @@ export function SettingsPanel({
                 >
                   {settings.autoAccelerate ? 'On' : 'Off'}
                 </button>
+              </div>
+
+              {/* Tilt / Gyro Steering for Android phones */}
+              <div className="p-4 border border-white/10 bg-white/[0.02] rounded-sm flex items-center justify-between gap-4">
+                <div>
+                  <div className="text-xs font-semibold text-slate-200">{t(lang, 'tilt_steering')}</div>
+                  <div className="text-[11px] text-slate-400">{t(lang, 'tilt_hint')}</div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => void handleToggleTilt()}
+                  className="px-4 py-1.5 text-xs font-bold rounded-sm cursor-pointer shrink-0"
+                  style={
+                    settings.tiltSteering
+                      ? { backgroundColor: accent.primary, color: '#090b10' }
+                      : { backgroundColor: 'rgba(255,255,255,0.1)', color: '#cbd5e1' }
+                  }
+                >
+                  {settings.tiltSteering ? 'On' : 'Off'}
+                </button>
+              </div>
+
+              {/* Language Toggle: English / Hinglish */}
+              <div className="p-4 border border-white/10 bg-white/[0.02] rounded-sm flex items-center justify-between gap-4 md:col-span-2">
+                <div>
+                  <div className="text-xs font-semibold text-slate-200">{t(lang, 'language')}</div>
+                  <div className="text-[11px] text-slate-400">Switch menus between English &amp; Hindi / Hinglish</div>
+                </div>
+                <div className="flex gap-2 shrink-0">
+                  {([
+                    { id: 'en', label: 'English' },
+                    { id: 'hi', label: 'Hinglish' },
+                  ] as Array<{ id: LanguageId; label: string }>).map((opt) => (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() => onUpdateSettings({ language: opt.id })}
+                      className="px-4 py-1.5 text-xs font-bold rounded-sm border cursor-pointer"
+                      style={
+                        settings.language === opt.id
+                          ? { borderColor: accent.primary, backgroundColor: accent.softBg, color: '#f8fafc' }
+                          : { borderColor: 'rgba(255,255,255,0.12)', color: '#cbd5e1' }
+                      }
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
               </div>
             </div>
           )}
@@ -367,25 +440,104 @@ export function SettingsPanel({
 
           {tab === 'race' && (
             <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-              {/* Master Volume */}
-              <div className="p-4 border border-white/10 bg-white/[0.02] rounded-sm space-y-2.5 md:col-span-2">
-                <div className="flex items-center justify-between text-xs">
-                  <span className="font-semibold text-slate-200">Master Audio Volume</span>
-                  <span className="font-mono-num font-bold" style={{ color: accent.primary }}>
-                    {Math.round(settings.masterVolume * 100)}%
+              {/* Master, Music & Engine/SFX Audio Mixer */}
+              <div className="p-4 border border-white/10 bg-white/[0.02] rounded-sm space-y-3 md:col-span-2">
+                <div className="text-xs font-bold tracking-wider uppercase text-slate-300">
+                  {t(lang, 'audio_mixer')}
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                  <div className="space-y-1.5">
+                    <div className="flex items-center justify-between text-xs">
+                      <span className="font-semibold text-slate-200">{t(lang, 'master_vol')}</span>
+                      <span className="font-mono-num font-bold" style={{ color: accent.primary }}>
+                        {Math.round(settings.masterVolume * 100)}%
+                      </span>
+                    </div>
+                    <input
+                      type="range"
+                      aria-label="Master Audio Volume"
+                      min={0}
+                      max={1}
+                      step={0.05}
+                      value={settings.masterVolume}
+                      onChange={(e) => onUpdateSettings({ masterVolume: Number(e.target.value) })}
+                      className="w-full cursor-pointer"
+                      style={{ accentColor: accent.primary }}
+                    />
+                  </div>
+                  <div className="space-y-1.5">
+                    <div className="flex items-center justify-between text-xs">
+                      <span className="font-semibold text-slate-200">{t(lang, 'music_vol')}</span>
+                      <span className="font-mono-num font-bold" style={{ color: accent.primary }}>
+                        {Math.round(settings.musicVolume * 100)}%
+                      </span>
+                    </div>
+                    <input
+                      type="range"
+                      aria-label="Music Volume"
+                      min={0}
+                      max={1}
+                      step={0.05}
+                      value={settings.musicVolume}
+                      onChange={(e) => onUpdateSettings({ musicVolume: Number(e.target.value) })}
+                      className="w-full cursor-pointer"
+                      style={{ accentColor: accent.primary }}
+                    />
+                  </div>
+                  <div className="space-y-1.5">
+                    <div className="flex items-center justify-between text-xs">
+                      <span className="font-semibold text-slate-200">{t(lang, 'sfx_vol')}</span>
+                      <span className="font-mono-num font-bold" style={{ color: accent.primary }}>
+                        {Math.round(settings.sfxVolume * 100)}%
+                      </span>
+                    </div>
+                    <input
+                      type="range"
+                      aria-label="Engine and SFX Volume"
+                      min={0}
+                      max={1}
+                      step={0.05}
+                      value={settings.sfxVolume}
+                      onChange={(e) => onUpdateSettings({ sfxVolume: Number(e.target.value) })}
+                      className="w-full cursor-pointer"
+                      style={{ accentColor: accent.primary }}
+                    />
+                  </div>
+                </div>
+              </div>
+
+              {/* Live Server URL for Android APK Online Multiplayer & Cloud Save */}
+              <div className="p-4 border border-white/10 bg-white/[0.02] rounded-sm space-y-2 md:col-span-2">
+                <div className="flex items-center justify-between gap-2">
+                  <label htmlFor="live-server-url" className="text-xs font-semibold text-slate-200">
+                    {t(lang, 'server_url')}
+                  </label>
+                  <span className={`text-[11px] font-bold ${serverConnected ? 'text-emerald-400' : 'text-slate-400'}`}>
+                    {serverConnected ? `● ${t(lang, 'connected')}` : `○ ${t(lang, 'offline_mode')}`}
                   </span>
                 </div>
-                <input
-                  type="range"
-                  aria-label="Master Audio Volume"
-                  min={0}
-                  max={1}
-                  step={0.05}
-                  value={settings.masterVolume}
-                  onChange={(e) => onUpdateSettings({ masterVolume: Number(e.target.value) })}
-                  className="w-full cursor-pointer"
-                  style={{ accentColor: accent.primary }}
-                />
+                <div className="flex gap-2">
+                  <input
+                    id="live-server-url"
+                    type="url"
+                    value={serverDraft}
+                    onChange={(e) => setServerDraft(e.target.value)}
+                    placeholder="https://your-game-server.com"
+                    className="flex-1 bg-black/45 border border-white/15 px-3 py-1.5 text-xs text-white rounded-sm outline-none"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onUpdateSettings({ serverUrl: serverDraft.trim() });
+                      onReconnectServer?.(serverDraft.trim());
+                    }}
+                    className="px-4 py-1.5 text-xs font-bold rounded-sm cursor-pointer shrink-0"
+                    style={{ backgroundColor: accent.primary, color: '#090b10' }}
+                  >
+                    {t(lang, 'save_connect')}
+                  </button>
+                </div>
+                <p className="text-[11px] text-slate-400">{t(lang, 'server_url_hint')}</p>
               </div>
 
               {/* Race Laps */}

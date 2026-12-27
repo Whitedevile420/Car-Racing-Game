@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import type { SampledTrack } from './physics';
+import { ARENA_HALF_SIZE, ARENA_PILLARS, ARENA_RAMPS, type SampledTrack } from './physics';
 import type { TrackSpec, WeatherSpec } from './types';
 import {
   createAsphaltTextures,
@@ -129,12 +129,275 @@ function buildBarrierWall(
   return geo;
 }
 
+function buildArenaWorld(
+  spec: TrackSpec,
+  weather: WeatherSpec,
+  maxAnisotropy: number
+): BuiltTrack {
+  const group = new THREE.Group();
+  const disposables: Array<{ dispose: () => void }> = [];
+  const size = ARENA_HALF_SIZE * 2;
+
+  // 1. Main reinforced asphalt/concrete combat deck
+  const asphaltTex = createAsphaltTextures(maxAnisotropy, weather.wetness);
+  asphaltTex.map.repeat.set(12, 12);
+  asphaltTex.roughnessMap.repeat.set(12, 12);
+  asphaltTex.bumpMap.repeat.set(12, 12);
+  disposables.push(asphaltTex.map, asphaltTex.roughnessMap, asphaltTex.bumpMap);
+
+  const deckGeo = new THREE.PlaneGeometry(size + 8, size + 8);
+  const asphaltMat = new THREE.MeshStandardMaterial({
+    color: 0xffffff,
+    map: asphaltTex.map,
+    roughnessMap: asphaltTex.roughnessMap,
+    bumpMap: asphaltTex.bumpMap,
+    bumpScale: 0.08,
+    roughness: Math.max(0.28, 0.9 - weather.wetness * 0.55),
+    metalness: 0.08 + weather.wetness * 0.25,
+  });
+  const deck = new THREE.Mesh(deckGeo, asphaltMat);
+  deck.rotation.x = -Math.PI * 0.5;
+  deck.receiveShadow = true;
+  group.add(deck);
+  disposables.push(deckGeo, asphaltMat);
+
+  // Outer industrial apron ground
+  const apronGeo = new THREE.PlaneGeometry(900, 900);
+  const apronMat = new THREE.MeshStandardMaterial({ color: 0x1e2530, roughness: 0.95, metalness: 0.05 });
+  const apron = new THREE.Mesh(apronGeo, apronMat);
+  apron.rotation.x = -Math.PI * 0.5;
+  apron.position.y = -0.35;
+  group.add(apron);
+  disposables.push(apronGeo, apronMat);
+
+  // Center tactical octagon ring + crosshair lane stripes
+  const ringGeo = new THREE.RingGeometry(10.5, 12.2, 8);
+  const ringMat = new THREE.MeshStandardMaterial({
+    color: 0xf59e0b,
+    emissive: 0xd97706,
+    emissiveIntensity: 0.45,
+    roughness: 0.5,
+  });
+  const centerRing = new THREE.Mesh(ringGeo, ringMat);
+  centerRing.rotation.x = -Math.PI * 0.5;
+  centerRing.position.y = 0.04;
+  group.add(centerRing);
+
+  const laneMat = new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.78 });
+  const laneGeoX = new THREE.PlaneGeometry(size - 24, 2.2);
+  const laneGeoZ = new THREE.PlaneGeometry(2.2, size - 24);
+  const laneX = new THREE.Mesh(laneGeoX, laneMat);
+  laneX.rotation.x = -Math.PI * 0.5;
+  laneX.position.y = 0.03;
+  const laneZ = new THREE.Mesh(laneGeoZ, laneMat);
+  laneZ.rotation.x = -Math.PI * 0.5;
+  laneZ.position.y = 0.03;
+  group.add(laneX, laneZ);
+  disposables.push(ringGeo, ringMat, laneMat, laneGeoX, laneGeoZ);
+
+  // 2. Perimeter jersey walls with amber hazard rail
+  const wallMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.68, metalness: 0.25 });
+  const stripeMat = new THREE.MeshStandardMaterial({
+    color: 0xf59e0b,
+    emissive: 0xb45309,
+    emissiveIntensity: 0.35,
+    roughness: 0.45,
+  });
+  const wallLen = size + 2.4;
+  const wallGeoNS = new THREE.BoxGeometry(wallLen, 3.2, 1.8);
+  const wallGeoEW = new THREE.BoxGeometry(1.8, 3.2, wallLen);
+  const stripeGeoNS = new THREE.BoxGeometry(wallLen - 1, 0.38, 0.16);
+  const stripeGeoEW = new THREE.BoxGeometry(0.16, 0.38, wallLen - 1);
+
+  for (const s of [-1, 1]) {
+    const wNS = new THREE.Mesh(wallGeoNS, wallMat);
+    wNS.position.set(0, 1.6, s * (ARENA_HALF_SIZE + 0.9));
+    group.add(wNS);
+    const stNS = new THREE.Mesh(stripeGeoNS, stripeMat);
+    stNS.position.set(0, 2.55, s * (ARENA_HALF_SIZE - 0.02));
+    group.add(stNS);
+
+    const wEW = new THREE.Mesh(wallGeoEW, wallMat);
+    wEW.position.set(s * (ARENA_HALF_SIZE + 0.9), 1.6, 0);
+    group.add(wEW);
+    const stEW = new THREE.Mesh(stripeGeoEW, stripeMat);
+    stEW.position.set(s * (ARENA_HALF_SIZE - 0.02), 2.55, 0);
+    group.add(stEW);
+  }
+  disposables.push(wallMat, stripeMat, wallGeoNS, wallGeoEW, stripeGeoNS, stripeGeoEW);
+
+  // 3. 4 Stunt Ramps matching ARENA_RAMPS exactly
+  const rampBodyMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.58, metalness: 0.32 });
+  const rampLipMat = new THREE.MeshStandardMaterial({
+    color: 0xfbbf24,
+    emissive: 0xf59e0b,
+    emissiveIntensity: 0.65,
+    roughness: 0.35,
+  });
+
+  for (const r of ARENA_RAMPS) {
+    // Build triangular wedge climbing along local -Z from z = +length/2 (y=0) to z = -length/2 (y=height)
+    const shape = new THREE.Shape();
+    shape.moveTo(-r.length * 0.5, 0);
+    shape.lineTo(r.length * 0.5, 0);
+    shape.lineTo(r.length * 0.5, r.height);
+    shape.closePath();
+
+    const extrudeGeo = new THREE.ExtrudeGeometry(shape, { depth: r.width, bevelEnabled: false });
+    extrudeGeo.translate(0, 0, -r.width * 0.5);
+    const rampMesh = new THREE.Mesh(extrudeGeo, rampBodyMat);
+    rampMesh.position.set(r.cx, 0, r.cz);
+    // Align local +X (high end) with ramp.dir
+    if (r.dir === 'east') rampMesh.rotation.y = 0;
+    else if (r.dir === 'west') rampMesh.rotation.y = Math.PI;
+    else if (r.dir === 'north') rampMesh.rotation.y = Math.PI * 0.5;
+    else if (r.dir === 'south') rampMesh.rotation.y = -Math.PI * 0.5;
+    rampMesh.receiveShadow = true;
+    group.add(rampMesh);
+
+    // Glowing yellow launch chevron strip at lip
+    const lipGeo = new THREE.BoxGeometry(0.45, 0.24, r.width - 0.6);
+    const lip = new THREE.Mesh(lipGeo, rampLipMat);
+    lip.position.set(r.length * 0.5 - 0.25, r.height - 0.04, 0);
+    rampMesh.add(lip);
+    disposables.push(extrudeGeo, lipGeo);
+  }
+  disposables.push(rampBodyMat, rampLipMat);
+
+  // 4. Reinforced Cover Pillars & Shipping Containers matching ARENA_PILLARS
+  const capMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.65, metalness: 0.4 });
+  for (const p of ARENA_PILLARS) {
+    const mat = new THREE.MeshStandardMaterial({
+      color: p.color,
+      roughness: p.kind === 'container' ? 0.5 : 0.72,
+      metalness: p.kind === 'container' ? 0.45 : 0.18,
+    });
+    const boxGeo = new THREE.BoxGeometry(p.hx * 2, p.height, p.hz * 2);
+    const mesh = new THREE.Mesh(boxGeo, mat);
+    mesh.position.set(p.cx, p.height * 0.5, p.cz);
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
+    group.add(mesh);
+
+    const trimGeo = new THREE.BoxGeometry(p.hx * 2 + 0.14, 0.34, p.hz * 2 + 0.14);
+    const trim = new THREE.Mesh(trimGeo, p.kind === 'pillar' ? stripeMat : capMat);
+    trim.position.set(p.cx, p.kind === 'pillar' ? 1.25 : p.height - 0.17, p.cz);
+    group.add(trim);
+    disposables.push(mat, boxGeo, trimGeo);
+  }
+  disposables.push(capMat);
+
+  // 5. Overhead stadium gantry with DK ENTERPRISESS · CODER DK banner & countdown lights
+  const gantryGroup = new THREE.Group();
+  gantryGroup.position.set(0, 0, -ARENA_HALF_SIZE + 2.5);
+  const trussMat = new THREE.MeshStandardMaterial({ color: 0x1e2430, metalness: 0.72, roughness: 0.34 });
+  const crossbar = new THREE.Mesh(new THREE.BoxGeometry(42, 3.2, 1.8), trussMat);
+  crossbar.position.set(0, 12.2, 0);
+  const postL = new THREE.Mesh(new THREE.BoxGeometry(1.4, 13.5, 1.4), trussMat);
+  postL.position.set(-20.2, 6.75, 0);
+  const postR = new THREE.Mesh(new THREE.BoxGeometry(1.4, 13.5, 1.4), trussMat);
+  postR.position.set(20.2, 6.75, 0);
+  gantryGroup.add(crossbar, postL, postR);
+
+  const bannerTex = createBannerTexture(
+    BRAND_NAME,
+    `${spec.name.toUpperCase()}  ·  COMBAT ARENA`,
+    '#0b0f17',
+    '#f59e0b'
+  );
+  const bannerMat = new THREE.MeshStandardMaterial({
+    map: bannerTex,
+    roughness: 0.35,
+    emissive: 0x1f2430,
+    emissiveIntensity: 0.45,
+  });
+  const banner = new THREE.Mesh(new THREE.PlaneGeometry(38, 3.0), bannerMat);
+  banner.position.set(0, 12.2, 0.95);
+  gantryGroup.add(banner);
+  disposables.push(trussMat, bannerTex, bannerMat);
+
+  const gantryLights: THREE.MeshStandardMaterial[] = [];
+  for (let i = 0; i < 4; i++) {
+    const lMat = new THREE.MeshStandardMaterial({
+      color: 0x1f2937,
+      emissive: i === 3 ? 0x22c55e : 0xef4444,
+      emissiveIntensity: 0.05,
+      roughness: 0.2,
+    });
+    const pod = new THREE.Mesh(new THREE.SphereGeometry(0.45, 10, 8), lMat);
+    pod.position.set(-3 + i * 2, 9.6, 1.0);
+    gantryGroup.add(pod);
+    gantryLights.push(lMat);
+    disposables.push(lMat);
+  }
+  group.add(gantryGroup);
+
+  // 6. Four bright corner stadium floodlight towers (super cheap draw calls)
+  const towerGeo = new THREE.BoxGeometry(1.2, 22, 1.2);
+  const towerMat = new THREE.MeshStandardMaterial({ color: 0x334155, metalness: 0.7, roughness: 0.4 });
+  const lampHeadGeo = new THREE.BoxGeometry(5.5, 1.8, 0.8);
+  const lampHeadMat = new THREE.MeshStandardMaterial({
+    color: 0xfef9c3,
+    emissive: 0xfef3c7,
+    emissiveIntensity: weather.headlights ? 2.2 : 1.1,
+  });
+  const corners = [
+    [-ARENA_HALF_SIZE - 4, -ARENA_HALF_SIZE - 4],
+    [ARENA_HALF_SIZE + 4, -ARENA_HALF_SIZE - 4],
+    [-ARENA_HALF_SIZE - 4, ARENA_HALF_SIZE + 4],
+    [ARENA_HALF_SIZE + 4, ARENA_HALF_SIZE + 4],
+  ];
+  for (const [cx, cz] of corners) {
+    const tower = new THREE.Mesh(towerGeo, towerMat);
+    tower.position.set(cx, 11, cz);
+    const head = new THREE.Mesh(lampHeadGeo, lampHeadMat);
+    head.position.set(0, 10.6, 0);
+    head.lookAt(0, 0, 0);
+    tower.add(head);
+    group.add(tower);
+  }
+  disposables.push(towerGeo, towerMat, lampHeadGeo, lampHeadMat);
+
+  // 7. Distant industrial silhouette skyline ring (1 InstancedMesh = 1 draw call!)
+  const bGeo = new THREE.BoxGeometry(1, 1, 1);
+  const bMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.78, metalness: 0.35 });
+  const bCount = 24;
+  const skyline = new THREE.InstancedMesh(bGeo, bMat, bCount);
+  const dummy = new THREE.Object3D();
+  for (let i = 0; i < bCount; i++) {
+    const a = (i / bCount) * Math.PI * 2;
+    const rad = 145 + (i % 3) * 28;
+    const h = 18 + (i % 5) * 11;
+    dummy.position.set(Math.cos(a) * rad, h * 0.5 - 0.5, Math.sin(a) * rad);
+    dummy.rotation.set(0, -a, 0);
+    dummy.scale.set(16 + (i % 4) * 6, h, 14 + (i % 3) * 6);
+    dummy.updateMatrix();
+    skyline.setMatrixAt(i, dummy.matrix);
+  }
+  skyline.instanceMatrix.needsUpdate = true;
+  skyline.computeBoundingSphere();
+  group.add(skyline);
+  disposables.push(bGeo, bMat);
+
+  return {
+    group,
+    asphaltMat,
+    gantryLights,
+    dispose: () => {
+      for (const d of disposables) d.dispose();
+    },
+  };
+}
+
 export function buildTrackWorld(
   spec: TrackSpec,
   sampled: SampledTrack,
   weather: WeatherSpec,
   maxAnisotropy: number
 ): BuiltTrack {
+  if (spec.theme === 'arena' || spec.isArena) {
+    return buildArenaWorld(spec, weather, maxAnisotropy);
+  }
   const group = new THREE.Group();
   const disposables: Array<{ dispose: () => void }> = [];
   const halfW = spec.roadWidth * 0.5;

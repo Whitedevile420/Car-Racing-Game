@@ -29,13 +29,18 @@ import {
   getEffectiveCarStats,
 } from './catalog';
 import {
+  ARENA_HALF_SIZE,
+  ARENA_SPAWNS,
   type CarInput,
   type CarPhysicsState,
   type SampledTrack,
   buildSampledTrack,
   computeAiInput,
   createGridCarState,
+  normalizeAngle,
+  resolveArenaObstacles,
   resolveCarCollision,
+  sampleArenaHeight,
   stepCarPhysics,
 } from './physics';
 import { type CarRig, applyCarCustomization, buildCarRig, updateCarPlate } from './carBuilder';
@@ -45,8 +50,6 @@ import { WeatherVfxSystem } from './weatherVfx';
 import { RacingAudioEngine } from './audio';
 import {
   BATTLE_MAX_HP,
-  BATTLE_MAX_ROCKETS,
-  BATTLE_MAX_SHIELD,
   BATTLE_RESPAWN_SEC,
   BATTLE_TARGET_KILLS,
   type CombatStats,
@@ -56,6 +59,7 @@ import {
   canDamageTarget,
   createInitialCombatStats,
   createProjectileSpawn,
+  getCombatUpgradesEffect,
   isProjectileHit,
 } from './combat';
 
@@ -161,8 +165,20 @@ export class ApexEngine {
   private currentWeatherId: WeatherId = 'dusk';
   private currentCarId: CarId = 'valkyrie';
   private currentCustom: CarCustomization = createDefaultCustomization();
-  private currentUpgrades: UpgradeLevels = { engine: 0, turbo: 0, tires: 0, brakes: 0 };
+  private currentUpgrades: UpgradeLevels = {
+    engine: 0,
+    turbo: 0,
+    tires: 0,
+    brakes: 0,
+    armor: 0,
+    weapons: 0,
+    rockets: 0,
+  };
   private settings: GameSettings = createDefaultSettings();
+  private tiltSteer = 0;
+  private playerAirY = 0;
+  private playerAirVy = 0;
+  private aiAir = new Map<string, { y: number; vy: number }>();
 
   private sampledTrack: SampledTrack;
   private builtTrack: BuiltTrack | null = null;
@@ -240,6 +256,7 @@ export class ApexEngine {
   private onPointerUpBound: () => void;
   private onContextLostBound: (e: Event) => void;
   private onWindowResizeBound: () => void;
+  private onDeviceOrientationBound: (e: DeviceOrientationEvent) => void;
 
   constructor(container: HTMLElement, callbacks: EngineCallbacks) {
     this.container = container;
@@ -381,6 +398,32 @@ export class ApexEngine {
     };
 
     this.onWindowResizeBound = () => this.handleResize();
+    this.onDeviceOrientationBound = (e) => {
+      if (!this.settings.tiltSteering) {
+        this.tiltSteer = 0;
+        return;
+      }
+      const angle =
+        (window.screen?.orientation?.angle ??
+          (window as unknown as { orientation?: number }).orientation ??
+          0) as number;
+      let rawDeg = 0;
+      if (Math.abs(angle) === 90) {
+        // Landscape: phone tilt left/right maps to beta
+        const sign = angle === 90 ? -1 : 1;
+        rawDeg = (e.beta ?? 0) * sign;
+      } else {
+        // Portrait: tilt left/right maps to gamma
+        rawDeg = -(e.gamma ?? 0);
+      }
+      const deadzone = 4;
+      if (Math.abs(rawDeg) < deadzone) {
+        this.tiltSteer = 0;
+        return;
+      }
+      const effective = rawDeg > 0 ? rawDeg - deadzone : rawDeg + deadzone;
+      this.tiltSteer = Math.max(-1, Math.min(1, effective / 24));
+    };
 
     window.addEventListener('keydown', this.onKeyDownBound);
     window.addEventListener('keyup', this.onKeyUpBound);
@@ -388,6 +431,7 @@ export class ApexEngine {
     window.addEventListener('resize', this.onWindowResizeBound);
     window.addEventListener('orientationchange', this.onWindowResizeBound);
     window.visualViewport?.addEventListener('resize', this.onWindowResizeBound);
+    window.addEventListener('deviceorientation', this.onDeviceOrientationBound);
     this.renderer.domElement.addEventListener('pointerdown', this.onPointerDownBound);
     window.addEventListener('pointermove', this.onPointerMoveBound);
     window.addEventListener('pointerup', this.onPointerUpBound);
@@ -448,6 +492,11 @@ export class ApexEngine {
     this.settings = { ...next };
 
     this.audio.setMasterVolume(next.masterVolume);
+    this.audio.setMusicVolume(next.musicVolume);
+    this.audio.setSfxVolume(next.sfxVolume);
+    if (!next.tiltSteering) {
+      this.tiltSteer = 0;
+    }
 
     if (prevPlate !== next.plateText && this.playerRig) {
       updateCarPlate(this.playerRig, next.plateText, this.currentCustom.plateStyle);
@@ -496,8 +545,30 @@ export class ApexEngine {
     this.scene.add(this.builtTrack.group);
     this.applyWeatherAtmosphere(weatherId);
 
-    this.playerState = createGridCarState(this.sampledTrack, 0);
+    this.playerState = this.createSpawnState(0);
+    this.playerAirY = 0;
+    this.playerAirVy = 0;
+    this.aiAir.clear();
     this.syncCarRigTransform(this.playerRig, this.playerState, 0);
+  }
+
+  private isArenaTrack(): boolean {
+    return Boolean(TRACK_BY_ID[this.currentTrackId]?.isArena);
+  }
+
+  private createSpawnState(slot: number): CarPhysicsState {
+    const st = createGridCarState(this.sampledTrack, slot);
+    if (this.isArenaTrack()) {
+      const sp = ARENA_SPAWNS[slot % ARENA_SPAWNS.length];
+      st.x = sp.x;
+      st.y = 0;
+      st.z = sp.z;
+      st.heading = sp.heading;
+      st.vx = 0;
+      st.vz = 0;
+      st.offTrack = false;
+    }
+    return st;
   }
 
   public rebuildPlayerCar(carId: CarId, custom: CarCustomization) {
@@ -535,7 +606,7 @@ export class ApexEngine {
     this.clearAiRacers();
     for (let i = 0; i < count; i++) {
       const driver = AI_DRIVERS[i % AI_DRIVERS.length];
-      const state = createGridCarState(this.sampledTrack, i + 1);
+      const state = this.createSpawnState(i + 1);
       const team: TeamId =
         this.raceConfig.mode === 'team_battle'
           ? i % 2 === 0
@@ -612,6 +683,30 @@ export class ApexEngine {
   private spawnTrackPickups() {
     this.clearCombatObjects();
     if (!this.isBattleMode()) return;
+    if (this.isArenaTrack()) {
+      const coords: Array<[number, number, 'repair' | 'ammo']> = [
+        [0, 0, 'repair'],
+        [-38, -38, 'ammo'],
+        [38, -38, 'repair'],
+        [-38, 38, 'repair'],
+        [38, 38, 'ammo'],
+        [0, -56, 'ammo'],
+        [0, 56, 'ammo'],
+        [-56, 0, 'repair'],
+        [56, 0, 'repair'],
+      ];
+      coords.forEach(([px, pz, kind], i) => {
+        const mesh = new THREE.Mesh(
+          this.sharedPickupGeo,
+          kind === 'repair' ? this.sharedRepairMat : this.sharedAmmoMat
+        );
+        const py = 1.15;
+        mesh.position.set(px, py, pz);
+        this.combatGroup.add(mesh);
+        this.pickups.push({ id: `pk-${i}`, kind, x: px, y: py, z: pz, cooldown: 0, mesh });
+      });
+      return;
+    }
     const samples = this.sampledTrack.samples;
     const count = 8;
     const step = Math.max(10, Math.floor(samples.length / count));
@@ -716,8 +811,9 @@ export class ApexEngine {
 
   public handleRemoteRespawn(playerId: string, isSelf: boolean) {
     if (isSelf) {
-      this.playerCombat.hp = BATTLE_MAX_HP;
-      this.playerCombat.shield = 20;
+      const fx = getCombatUpgradesEffect(this.currentUpgrades);
+      this.playerCombat.hp = fx.maxHp;
+      this.playerCombat.shield = fx.startShield;
       this.playerCombat.respawnTimer = 0;
     } else {
       const rem = this.remoteRacers.get(playerId);
@@ -737,7 +833,7 @@ export class ApexEngine {
       this.touchInput = {};
       this.touchCombat = { fire: false, rocket: false, ram: false };
       this.clearCombatObjects();
-      this.playerState = createGridCarState(this.sampledTrack, 0);
+      this.playerState = this.createSpawnState(0);
       this.syncCarRigTransform(this.playerRig, this.playerState, 0);
       this.audio.setMusicMode('menu');
       this.audio.updateTelemetry({ active: false, rpmRatio: 0, speedKmh: 0, gear: 1, throttle: false, slipAngleDeg: 0, wetness: 0, nitroActive: false, isRain: this.currentWeatherId === 'rain' });
@@ -770,21 +866,24 @@ export class ApexEngine {
     this.touchInput = {};
     this.touchCombat = { fire: false, rocket: false, ram: false };
 
-    // Reset combat stats
+    // Reset combat stats (scaled by Garage combat upgrades)
     const pTeam: TeamId = config.team || (config.mode === 'team_battle' ? 'red' : 'ffa');
-    this.playerCombat = createInitialCombatStats(pTeam);
+    this.playerCombat = createInitialCombatStats(pTeam, this.currentUpgrades);
     this.redScore = 0;
     this.blueScore = 0;
     this.rocketRegenAccum = 0;
     this.damageFlash = 0;
     this.killFeed = [];
     this.battleEnded = false;
+    this.playerAirY = 0;
+    this.playerAirVy = 0;
+    this.aiAir.clear();
 
     if (config.trackId !== this.currentTrackId || config.weatherId !== this.currentWeatherId) {
       this.rebuildWorld(config.trackId, config.weatherId);
     }
     this.rebuildPlayerCar(carId, custom);
-    this.playerState = createGridCarState(this.sampledTrack, 0);
+    this.playerState = this.createSpawnState(0);
     this.syncCarRigTransform(this.playerRig, this.playerState, 0);
     this.spawnGridOpponents(config.opponents, config.aiSkill);
     this.spawnTrackPickups();
@@ -878,10 +977,15 @@ export class ApexEngine {
       this.keysHeld.has('ShiftLeft') || this.keysHeld.has('ShiftRight') || this.keysHeld.has('KeyN');
     const handbrakeKey = this.keysHeld.has('Space');
 
+    const keySteer = leftKey - rightKey;
     const rawSteer =
       Math.abs(this.touchInput.steer || 0) > 0.05
         ? this.touchInput.steer!
-        : leftKey - rightKey;
+        : Math.abs(keySteer) > 0.05
+        ? keySteer
+        : this.settings.tiltSteering
+        ? this.tiltSteer
+        : 0;
     const steer = Math.max(-1, Math.min(1, rawSteer * this.settings.steeringSensitivity));
 
     const brake = Math.max(brakeKey, this.touchInput.brake || 0);
@@ -1093,16 +1197,20 @@ export class ApexEngine {
     this.raceTimeMs += dt * 1000;
     const playerInput = this.readPlayerInput();
     const playerStats = getEffectiveCarStats(this.currentCarId, this.currentUpgrades);
-    stepCarPhysics(
-      this.playerState,
-      playerInput,
-      playerStats,
-      weather,
-      this.sampledTrack,
-      dt,
-      this.raceTimeMs,
-      this.raceConfig.laps
-    );
+    if (this.isArenaTrack()) {
+      this.stepOpenArenaCar(this.playerState, playerInput, playerStats, weather, dt, true);
+    } else {
+      stepCarPhysics(
+        this.playerState,
+        playerInput,
+        playerStats,
+        weather,
+        this.sampledTrack,
+        dt,
+        this.raceTimeMs,
+        this.raceConfig.laps
+      );
+    }
     this.wheelSpinPlayer += this.playerState.speed * dt * 2.85;
     this.syncCarRigTransform(this.playerRig, this.playerState, this.wheelSpinPlayer);
 
@@ -1161,22 +1269,27 @@ export class ApexEngine {
         }
         continue;
       }
-      const aiInput = computeAiInput(
-        ai.state,
-        this.sampledTrack,
-        Math.max(0.68, Math.min(1.08, this.raceConfig.aiSkill + ai.skillOffset)),
-        ai.laneOffset
-      );
-      stepCarPhysics(
-        ai.state,
-        aiInput,
-        CAR_BY_ID[ai.carId].stats,
-        weather,
-        this.sampledTrack,
-        dt,
-        this.raceTimeMs,
-        this.raceConfig.laps
-      );
+      if (this.isArenaTrack()) {
+        const aiInput = this.computeArenaAiInput(ai);
+        this.stepOpenArenaCar(ai.state, aiInput, CAR_BY_ID[ai.carId].stats, weather, dt, false, ai.id);
+      } else {
+        const aiInput = computeAiInput(
+          ai.state,
+          this.sampledTrack,
+          Math.max(0.68, Math.min(1.08, this.raceConfig.aiSkill + ai.skillOffset)),
+          ai.laneOffset
+        );
+        stepCarPhysics(
+          ai.state,
+          aiInput,
+          CAR_BY_ID[ai.carId].stats,
+          weather,
+          this.sampledTrack,
+          dt,
+          this.raceTimeMs,
+          this.raceConfig.laps
+        );
+      }
       this.syncCarRigTransform(ai.rig, ai.state, this.raceTimeMs * 0.015);
       this.updateOverheadBar(ai.bar, ai.combat.hp, this.isBattleMode());
       const impact = resolveCarCollision(this.playerState, ai.state, 2.75);
@@ -1289,6 +1402,162 @@ export class ApexEngine {
     }
   }
 
+  private stepOpenArenaCar(
+    st: CarPhysicsState,
+    input: CarInput,
+    stats: ReturnType<typeof getEffectiveCarStats>,
+    weather: (typeof WEATHER_BY_ID)[WeatherId],
+    dtRaw: number,
+    isPlayer: boolean,
+    aiId?: string
+  ) {
+    const dt = Math.min(Math.max(dtRaw, 0.0001), 0.05);
+    st.hitWallIntensity = 0;
+    st.offTrack = false;
+    st.wrongWay = false;
+
+    const fwdX = -Math.sin(st.heading);
+    const fwdZ = -Math.cos(st.heading);
+    const rightX = Math.cos(st.heading);
+    const rightZ = -Math.sin(st.heading);
+
+    let vFwd = st.vx * fwdX + st.vz * fwdZ;
+    let vLat = st.vx * rightX + st.vz * rightZ;
+
+    const canNitro = input.nitro && st.nitro > 2 && input.throttle > 0.1 && vFwd > 5;
+    st.nitroActive = canNitro;
+    st.nitro = canNitro
+      ? Math.max(0, st.nitro - 26 * dt)
+      : Math.min(100, st.nitro + (st.drifting ? 18 : 7.5) * dt);
+
+    const maxSpeedMs = (stats.topSpeed / 3.6) * (canNitro ? 1.16 : 0.92);
+    const engineAccel = stats.accel * (1 - Math.max(0, vFwd) / (maxSpeedMs * 1.2)) + (canNitro ? 14 : 0);
+    if (input.throttle > 0.01) {
+      vFwd += input.throttle * engineAccel * Math.max(0.8, weather.gripMultiplier) * dt;
+    }
+
+    st.braking = input.brake > 0.1 && vFwd > 1.5;
+    if (input.brake > 0.01) {
+      if (vFwd > 1.2) vFwd = Math.max(0, vFwd - input.brake * 34 * stats.braking * dt);
+      else vFwd = Math.max(-18, vFwd - input.brake * 13 * dt);
+    }
+
+    if (input.handbrake && Math.abs(vFwd) > 2) {
+      vFwd *= Math.exp(-1.9 * dt);
+    }
+
+    vFwd -= vFwd * Math.abs(vFwd) * 0.009 * weather.dragMultiplier * dt;
+    vFwd *= Math.exp(-0.22 * dt);
+
+    const steerTarget = Math.max(-1, Math.min(1, input.steer));
+    st.steerVisual += (steerTarget - st.steerVisual) * (1 - Math.exp(-13 * dt));
+
+    const absSpeed = Math.abs(vFwd);
+    const speedSteerScale = Math.min(1, absSpeed / 6.0) * (1 - Math.min(0.42, absSpeed / 110));
+    const directionSign = vFwd >= -0.4 ? 1 : -1;
+    const turnRate =
+      st.steerVisual * 2.55 * stats.handling * speedSteerScale * (input.handbrake ? 1.55 : 1.0);
+    st.heading = normalizeAngle(st.heading + turnRate * directionSign * dt);
+
+    const nfx = -Math.sin(st.heading);
+    const nfz = -Math.cos(st.heading);
+    const nrx = Math.cos(st.heading);
+    const nrz = -Math.sin(st.heading);
+
+    const gripPower = input.handbrake
+      ? 1.5 * stats.driftFactor
+      : 6.2 * stats.grip * weather.gripMultiplier;
+    vLat *= Math.exp(-gripPower * dt);
+
+    st.vx = nfx * vFwd + nrx * vLat;
+    st.vz = nfz * vFwd + nrz * vLat;
+    const totalSpeed = Math.hypot(st.vx, st.vz);
+    if (totalSpeed > maxSpeedMs) {
+      st.vx = (st.vx / totalSpeed) * maxSpeedMs;
+      st.vz = (st.vz / totalSpeed) * maxSpeedMs;
+    }
+
+    st.x += st.vx * dt;
+    st.z += st.vz * dt;
+    resolveArenaObstacles(st, 1.7, ARENA_HALF_SIZE - 2.0);
+
+    // Ramp jump & gravity physics
+    const ground = sampleArenaHeight(st.x, st.z);
+    if (isPlayer) {
+      if (ground.onRamp && this.playerAirY <= ground.height + 0.35) {
+        this.playerAirY = ground.height;
+        this.playerAirVy = Math.max(this.playerAirVy, Math.hypot(st.vx, st.vz) * ground.slopeVyBoost * 1.15);
+      } else {
+        this.playerAirVy -= 26 * dt;
+        this.playerAirY += this.playerAirVy * dt;
+        if (this.playerAirY <= ground.height) {
+          if (this.playerAirVy < -8) {
+            this.trauma = Math.min(1, this.trauma + 0.25);
+          }
+          this.playerAirY = ground.height;
+          this.playerAirVy = 0;
+        }
+      }
+      st.y = this.playerAirY;
+    } else if (aiId) {
+      const air = this.aiAir.get(aiId) || { y: 0, vy: 0 };
+      if (ground.onRamp && air.y <= ground.height + 0.35) {
+        air.y = ground.height;
+        air.vy = Math.max(air.vy, Math.hypot(st.vx, st.vz) * ground.slopeVyBoost * 1.05);
+      } else {
+        air.vy -= 26 * dt;
+        air.y += air.vy * dt;
+        if (air.y <= ground.height) {
+          air.y = ground.height;
+          air.vy = 0;
+        }
+      }
+      this.aiAir.set(aiId, air);
+      st.y = air.y;
+    }
+
+    const signedFwd = st.vx * nfx + st.vz * nfz;
+    const latAfter = st.vx * nrx + st.vz * nrz;
+    st.speed = signedFwd;
+    st.speedKmh = Math.abs(signedFwd) * 3.6;
+    if (st.speedKmh > st.topSpeedKmh) st.topSpeedKmh = st.speedKmh;
+    st.gear = signedFwd < -1.5 ? -1 : Math.max(1, Math.min(7, Math.ceil((st.speedKmh / Math.max(120, stats.topSpeed)) * 7)));
+    st.rpmRatio = Math.max(0.14, Math.min(0.98, 0.2 + (st.speedKmh / Math.max(120, stats.topSpeed)) * 0.78));
+    st.slipAngleDeg = (Math.atan2(Math.abs(latAfter), Math.max(1.0, Math.abs(signedFwd))) * 180) / Math.PI;
+    st.drifting = st.speedKmh > 38 && st.slipAngleDeg > 11;
+    st.totalProgress = 0;
+  }
+
+  private computeArenaAiInput(ai: AiRacer): CarInput {
+    // Target player if hostile, else patrol near arena center ring
+    let tx = Math.sin(this.raceTimeMs * 0.0007 + ai.laneOffset) * 36;
+    let tz = Math.cos(this.raceTimeMs * 0.0006 + ai.laneOffset) * 36;
+    const isTeam = this.raceConfig.mode === 'team_battle';
+    if (
+      this.playerCombat.respawnTimer <= 0 &&
+      canDamageTarget(ai.id, 'player', ai.combat.team, this.playerCombat.team, isTeam)
+    ) {
+      const dx = this.playerState.x - ai.state.x;
+      const dz = this.playerState.z - ai.state.z;
+      const dist = Math.hypot(dx, dz);
+      if (dist > 14 && dist < 110) {
+        tx = this.playerState.x;
+        tz = this.playerState.z;
+      }
+    }
+    const desired = Math.atan2(-(tx - ai.state.x), -(tz - ai.state.z));
+    const diff = normalizeAngle(desired - ai.state.heading);
+    const steer = Math.max(-1, Math.min(1, diff * 2.2));
+    const sharp = Math.abs(diff) > 0.7;
+    return {
+      throttle: sharp ? 0.45 : 0.9,
+      brake: sharp && ai.state.speedKmh > 90 ? 0.45 : 0,
+      steer,
+      handbrake: sharp && ai.state.speedKmh > 70,
+      nitro: !sharp && Math.abs(diff) < 0.2 && ai.state.nitro > 45,
+    };
+  }
+
   private spawnProjectile(
     ownerId: string,
     ownerName: string,
@@ -1299,7 +1568,8 @@ export class ApexEngine {
     z: number,
     heading: number,
     carrierSpeed: number,
-    broadcast: boolean
+    broadcast: boolean,
+    damageOverride?: number
   ) {
     const data = createProjectileSpawn({
       id: `p-${Date.now()}-${Math.random()}`,
@@ -1323,7 +1593,7 @@ export class ApexEngine {
     mesh.position.set(data.x, data.y, data.z);
     mesh.rotation.y = heading;
     this.combatGroup.add(mesh);
-    this.projectiles.push({ ...data, mesh });
+    this.projectiles.push({ ...data, damage: damageOverride, mesh });
 
     if (broadcast && this.raceConfig.roomId) {
       this.callbacks.onSendCombatFire?.({
@@ -1348,13 +1618,14 @@ export class ApexEngine {
     this.audio.playRamSlam();
     this.vfx.emitBurst(this.playerState.x, this.playerState.y + 0.7, this.playerState.z, 20, 0x38bdf8, 13);
 
+    const combatFx = getCombatUpgradesEffect(this.currentUpgrades);
     const isTeam = this.raceConfig.mode === 'team_battle';
     // Check AI hits
     for (const ai of this.aiRacers) {
       if (ai.combat.respawnTimer > 0) continue;
       if (!canDamageTarget('player', ai.id, this.playerCombat.team, ai.combat.team, isTeam)) continue;
       if (isProjectileHit(this.playerState.x, this.playerState.z, ai.state.x, ai.state.z, WEAPON_SPECS.ram.hitRadius)) {
-        this.applyAiDamage(ai, WEAPON_SPECS.ram.damage, 'ram', 'player', this.playerName, this.playerCombat.team);
+        this.applyAiDamage(ai, combatFx.ramDamage, 'ram', 'player', this.playerName, this.playerCombat.team);
         const dx = ai.state.x - this.playerState.x;
         const dz = ai.state.z - this.playerState.z;
         const len = Math.max(0.1, Math.hypot(dx, dz));
@@ -1408,13 +1679,14 @@ export class ApexEngine {
   }
 
   private stepCombatSimulation(dt: number) {
+    const combatFx = getCombatUpgradesEffect(this.currentUpgrades);
     this.damageFlash = Math.max(0, this.damageFlash - dt * 2.4);
     this.playerCombat.gunCooldown = Math.max(0, this.playerCombat.gunCooldown - dt);
     this.playerCombat.rocketCooldown = Math.max(0, this.playerCombat.rocketCooldown - dt);
     this.playerCombat.ramCooldown = Math.max(0, this.playerCombat.ramCooldown - dt);
 
     // Passive rocket ammo regen
-    if (this.playerCombat.rockets < BATTLE_MAX_ROCKETS) {
+    if (this.playerCombat.rockets < combatFx.maxRockets) {
       this.rocketRegenAccum += dt;
       if (this.rocketRegenAccum >= 8.5) {
         this.rocketRegenAccum = 0;
@@ -1427,8 +1699,8 @@ export class ApexEngine {
       this.playerCombat.respawnTimer = Math.max(0, this.playerCombat.respawnTimer - dt);
       if (this.playerRig) this.playerRig.root.visible = false;
       if (this.playerCombat.respawnTimer === 0) {
-        this.playerCombat.hp = BATTLE_MAX_HP;
-        this.playerCombat.shield = 20;
+        this.playerCombat.hp = combatFx.maxHp;
+        this.playerCombat.shield = combatFx.startShield;
         if (this.playerRig) this.playerRig.root.visible = true;
       }
     } else {
@@ -1438,7 +1710,7 @@ export class ApexEngine {
       const ramHeld = this.keysHeld.has('KeyE') || this.touchCombat.ram;
 
       if (fireHeld && this.playerCombat.gunCooldown <= 0) {
-        this.playerCombat.gunCooldown = WEAPON_SPECS.gun.cooldownSec;
+        this.playerCombat.gunCooldown = combatFx.gunCooldownSec;
         this.spawnProjectile(
           'player',
           this.playerName,
@@ -1449,7 +1721,8 @@ export class ApexEngine {
           this.playerState.z,
           this.playerState.heading,
           this.playerState.speed,
-          true
+          true,
+          combatFx.gunDamage
         );
         this.audio.playGunShot();
         this.trauma = Math.min(1, this.trauma + 0.06);
@@ -1468,7 +1741,8 @@ export class ApexEngine {
           this.playerState.z,
           this.playerState.heading,
           this.playerState.speed,
-          true
+          true,
+          combatFx.rocketDamage
         );
         this.audio.playRocketLaunch();
         this.trauma = Math.min(1, this.trauma + 0.22);
@@ -1494,11 +1768,11 @@ export class ApexEngine {
         pk.mesh.visible = false;
         this.audio.playPickup();
         if (pk.kind === 'repair') {
-          this.playerCombat.hp = Math.min(BATTLE_MAX_HP, this.playerCombat.hp + 35);
-          this.playerCombat.shield = Math.min(BATTLE_MAX_SHIELD, this.playerCombat.shield + 20);
+          this.playerCombat.hp = Math.min(combatFx.maxHp, this.playerCombat.hp + 40);
+          this.playerCombat.shield = Math.min(combatFx.maxShield, this.playerCombat.shield + 25);
           this.vfx.emitBurst(pk.x, pk.y, pk.z, 12, 0x10b981, 8);
         } else {
-          this.playerCombat.rockets = Math.min(BATTLE_MAX_ROCKETS, this.playerCombat.rockets + 2);
+          this.playerCombat.rockets = Math.min(combatFx.maxRockets, this.playerCombat.rockets + 2);
           this.playerState.nitro = Math.min(100, this.playerState.nitro + 35);
           this.vfx.emitBurst(pk.x, pk.y, pk.z, 12, 0xf59e0b, 8);
         }
@@ -1527,7 +1801,8 @@ export class ApexEngine {
         if (!canDamageTarget(p.ownerId, ai.id, p.team, ai.combat.team, isTeam)) continue;
         if (isProjectileHit(p.x, p.z, ai.state.x, ai.state.z, spec.hitRadius)) {
           hit = true;
-          this.applyAiDamage(ai, spec.damage, p.weapon, p.ownerId, p.ownerName, p.team);
+          const dealtDmg = p.damage ?? spec.damage;
+          this.applyAiDamage(ai, dealtDmg, p.weapon, p.ownerId, p.ownerName, p.team);
           if (p.weapon === 'rocket') {
             this.audio.playExplosion();
             this.vfx.emitBurst(p.x, p.y, p.z, 26, 0xf97316, 15);
@@ -1536,7 +1811,7 @@ export class ApexEngine {
               if (other.id === ai.id || other.combat.respawnTimer > 0) continue;
               if (!canDamageTarget(p.ownerId, other.id, p.team, other.combat.team, isTeam)) continue;
               if (isProjectileHit(p.x, p.z, other.state.x, other.state.z, spec.blastRadius)) {
-                this.applyAiDamage(other, Math.round(spec.damage * 0.55), 'rocket', p.ownerId, p.ownerName, p.team);
+                this.applyAiDamage(other, Math.round(dealtDmg * 0.55), 'rocket', p.ownerId, p.ownerName, p.team);
               }
             }
           }
@@ -1764,14 +2039,14 @@ export class ApexEngine {
       ],
       isBattle: this.isBattleMode(),
       hp: this.playerCombat.hp,
-      maxHp: BATTLE_MAX_HP,
+      maxHp: getCombatUpgradesEffect(this.currentUpgrades).maxHp,
       shield: this.playerCombat.shield,
       rockets: this.playerCombat.rockets,
-      maxRockets: BATTLE_MAX_ROCKETS,
+      maxRockets: getCombatUpgradesEffect(this.currentUpgrades).maxRockets,
       kills: this.playerCombat.kills,
       deaths: this.playerCombat.deaths,
       respawnTimer: this.playerCombat.respawnTimer,
-      gunCooldownRatio: Math.min(1, this.playerCombat.gunCooldown / WEAPON_SPECS.gun.cooldownSec),
+      gunCooldownRatio: Math.min(1, this.playerCombat.gunCooldown / getCombatUpgradesEffect(this.currentUpgrades).gunCooldownSec),
       rocketCooldownRatio: Math.min(1, this.playerCombat.rocketCooldown / WEAPON_SPECS.rocket.cooldownSec),
       ramCooldownRatio: Math.min(1, this.playerCombat.ramCooldown / WEAPON_SPECS.ram.cooldownSec),
       redScore: this.redScore,
@@ -1850,6 +2125,7 @@ export class ApexEngine {
     window.removeEventListener('resize', this.onWindowResizeBound);
     window.removeEventListener('orientationchange', this.onWindowResizeBound);
     window.visualViewport?.removeEventListener('resize', this.onWindowResizeBound);
+    window.removeEventListener('deviceorientation', this.onDeviceOrientationBound);
     this.renderer.domElement.removeEventListener('pointerdown', this.onPointerDownBound);
     window.removeEventListener('pointermove', this.onPointerMoveBound);
     window.removeEventListener('pointerup', this.onPointerUpBound);

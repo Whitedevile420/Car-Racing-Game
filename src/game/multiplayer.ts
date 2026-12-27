@@ -27,6 +27,8 @@ export interface MultiplayerEvents {
   onError: (message: string) => void;
 }
 
+import { getServerBaseUrl, setServerBaseUrl } from './api';
+
 export class MultiplayerClient {
   private ws: WebSocket | null = null;
   private events: MultiplayerEvents;
@@ -41,11 +43,40 @@ export class MultiplayerClient {
     this.connect();
   }
 
+  public getWsUrl(): string {
+    const base = getServerBaseUrl();
+    if (base) {
+      const wsBase = base.replace(/^https:\/\//i, 'wss://').replace(/^http:\/\//i, 'ws://');
+      return `${wsBase}/ws`;
+    }
+    const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+    return `${proto}//${window.location.host}/ws`;
+  }
+
+  public reconnectWithUrl(rawUrl: string) {
+    setServerBaseUrl(rawUrl);
+    if (this.reconnectTimer !== null) {
+      window.clearTimeout(this.reconnectTimer);
+      this.reconnectTimer = null;
+    }
+    this.stopPing();
+    try {
+      this.ws?.close();
+    } catch {
+      // ignore
+    }
+    this.ws = null;
+    this.connected = false;
+    this.events.onStatusChange(false, 0, this.selfId);
+    if (!this.disposed) {
+      this.connect();
+    }
+  }
+
   private connect() {
     if (this.disposed) return;
     try {
-      const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-      const url = `${proto}//${window.location.host}/ws`;
+      const url = this.getWsUrl();
       const ws = new WebSocket(url);
       this.ws = ws;
 
@@ -98,7 +129,7 @@ export class MultiplayerClient {
         this.stopPing();
         this.events.onStatusChange(false, 0, this.selfId);
         if (!this.disposed) {
-          this.reconnectTimer = window.setTimeout(() => this.connect(), 2500);
+          this.reconnectTimer = window.setTimeout(() => this.connect(), 2800);
         }
       };
     } catch {

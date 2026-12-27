@@ -6,7 +6,7 @@ import crypto from 'crypto';
 import { WebSocketServer, WebSocket } from 'ws';
 import { createServer as createViteServer } from 'vite';
 
-type TrackId = 'solaris' | 'shinjuku' | 'nordic';
+type TrackId = 'solaris' | 'shinjuku' | 'nordic' | 'arena';
 type WeatherId = 'clear' | 'dusk' | 'rain' | 'snow';
 type CarId = 'valkyrie' | 'monza' | 'kuroha' | 'apexx';
 type PlatformKind = 'PC' | 'Mobile';
@@ -65,7 +65,7 @@ interface RaceRoom {
   players: Map<string, RoomPlayer>;
 }
 
-const VALID_TRACKS: TrackId[] = ['solaris', 'shinjuku', 'nordic'];
+const VALID_TRACKS: TrackId[] = ['solaris', 'shinjuku', 'nordic', 'arena'];
 const VALID_WEATHERS: WeatherId[] = ['clear', 'dusk', 'rain', 'snow'];
 const VALID_CARS: CarId[] = ['valkyrie', 'monza', 'kuroha', 'apexx'];
 const VALID_MODES: RoomMode[] = ['race', 'battle', 'team_battle'];
@@ -189,6 +189,18 @@ function sanitizeColor(raw: unknown): string {
 async function startServer() {
   const store = loadStore();
   const app = express();
+  app.use((req, res, next) => {
+    if (req.path.startsWith('/api')) {
+      res.setHeader('Access-Control-Allow-Origin', '*');
+      res.setHeader('Access-Control-Allow-Methods', 'GET,POST,PUT,OPTIONS');
+      res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+      if (req.method === 'OPTIONS') {
+        res.status(204).end();
+        return;
+      }
+    }
+    next();
+  });
   app.use(express.json({ limit: '256kb' }));
 
   const server = http.createServer(app);

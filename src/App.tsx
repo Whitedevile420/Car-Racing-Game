@@ -19,8 +19,10 @@ import {
   pullCloudProfile,
   pushCloudProfile,
   saveLocalProfile,
+  setServerBaseUrl,
   submitLeaderboardEntry,
 } from './game/api';
+import { t } from './game/i18n';
 import type {
   CarCustomization,
   CarId,
@@ -431,11 +433,23 @@ export default function App() {
 
   const handleUpdateSettings = (patch: Partial<GameSettings>) => {
     engineRef.current?.audio.playUiTick();
+    if (patch.serverUrl !== undefined) {
+      setServerBaseUrl(patch.serverUrl);
+    }
     updateProfileState((prev) => {
       const nextSettings = { ...prev.settings, ...patch };
       engineRef.current?.applySettings(nextSettings);
       return { ...prev, settings: nextSettings };
     });
+  };
+
+  const handleReconnectServer = (url: string) => {
+    const normalized = setServerBaseUrl(url);
+    updateProfileState((prev) => ({
+      ...prev,
+      settings: { ...prev.settings, serverUrl: normalized },
+    }));
+    mpRef.current?.reconnectWithUrl(normalized);
   };
 
   const openSettingsFrom = (origin: 'title' | 'paused' | 'garage') => {
@@ -561,6 +575,7 @@ export default function App() {
 
   const activeCarColor = profile.customizations[profile.selectedCar].color;
   const accent = ACCENT_THEMES[profile.settings.accentTheme] || ACCENT_THEMES.amber;
+  const lang = profile.settings.language;
   const showTouchControls =
     profile.settings.touchControls === 'on'
       ? true
@@ -719,7 +734,7 @@ export default function App() {
                 className="px-4 sm:px-7 py-2.5 sm:py-3.5 landscape-compact-btn hover:brightness-110 active:scale-[0.98] text-black font-display font-extrabold text-sm sm:text-lg tracking-wider sm:tracking-widest rounded-sm transition-all cursor-pointer flex items-center gap-1.5 sm:gap-2"
               >
                 <Flag className="w-4 h-4 sm:w-5 sm:h-5" />
-                RACE NOW
+                {t(lang, 'race_now')}
               </button>
 
               <button
@@ -728,7 +743,7 @@ export default function App() {
                   engineRef.current?.audio.unlock();
                   startRaceWithConfig({
                     mode: 'team_battle',
-                    trackId: quickTrack,
+                    trackId: 'arena',
                     weatherId: quickWeather,
                     laps: profile.settings.raceLaps,
                     opponents: Math.max(3, profile.settings.raceOpponents),
@@ -740,7 +755,7 @@ export default function App() {
                 className="px-3.5 sm:px-5 py-2.5 sm:py-3.5 landscape-compact-btn bg-red-600 hover:bg-red-500 active:scale-[0.98] border border-red-400/50 text-white font-display font-extrabold text-xs sm:text-base tracking-wider rounded-sm transition-all cursor-pointer flex items-center gap-1.5 sm:gap-2"
               >
                 <Crosshair className="w-4 h-4" />
-                BATTLE
+                {t(lang, 'battle_arena')}
               </button>
 
               <button
@@ -749,7 +764,7 @@ export default function App() {
                 className="px-3.5 sm:px-5 py-2.5 sm:py-3.5 landscape-compact-btn bg-[#0b0e15]/85 hover:bg-[#171c28] border border-white/18 text-white text-xs sm:text-sm font-semibold rounded-sm transition-colors cursor-pointer flex items-center gap-1.5 sm:gap-2"
               >
                 <SlidersHorizontal className="w-4 h-4" style={{ color: accent.primary }} />
-                Garage
+                {t(lang, 'garage')}
               </button>
             </div>
 
@@ -945,6 +960,7 @@ export default function App() {
               isOfflineBattle: true,
             })
           }
+          onReconnectServer={handleReconnectServer}
           onClose={() => setScreen('title')}
         />
       )}
@@ -988,11 +1004,13 @@ export default function App() {
         <SettingsPanel
           settings={profile.settings}
           driverName={profile.driverName}
+          serverConnected={mpConnected}
           onUpdateSettings={handleUpdateSettings}
           onUpdateDriverName={(name) => {
             engineRef.current?.setPlayerName(name);
             updateProfileState((prev) => ({ ...prev, driverName: name }));
           }}
+          onReconnectServer={handleReconnectServer}
           onClose={() => setScreen(settingsReturn)}
         />
       )}

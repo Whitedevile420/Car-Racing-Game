@@ -529,3 +529,178 @@ export function computeAiInput(
     nitro: !sharpTurn && Math.abs(diff) < 0.14 && ai.nitro > 45 && skill > 0.85,
   };
 }
+
+// --- Open GTA-style Combat Arena (Vortex Yard) ---
+export const ARENA_HALF_SIZE = 76;
+
+export interface ArenaRamp {
+  cx: number;
+  cz: number;
+  width: number;
+  length: number;
+  height: number;
+  /** Direction ramp climbs toward: 'north' (-Z), 'south' (+Z), 'east' (+X), 'west' (-X) */
+  dir: 'north' | 'south' | 'east' | 'west';
+}
+
+export interface ArenaPillar {
+  cx: number;
+  cz: number;
+  hx: number;
+  hz: number;
+  height: number;
+  kind: 'pillar' | 'container';
+  color: string;
+}
+
+export const ARENA_RAMPS: ArenaRamp[] = [
+  { cx: 0, cz: -32, width: 12, length: 16, height: 3.1, dir: 'south' },
+  { cx: 0, cz: 32, width: 12, length: 16, height: 3.1, dir: 'north' },
+  { cx: -32, cz: 0, width: 12, length: 16, height: 2.9, dir: 'east' },
+  { cx: 32, cz: 0, width: 12, length: 16, height: 2.9, dir: 'west' },
+];
+
+export const ARENA_PILLARS: ArenaPillar[] = [
+  // 4 reinforced tactical cover blocks
+  { cx: -26, cz: -26, hx: 4.5, hz: 4.5, height: 5.2, kind: 'pillar', color: '#334155' },
+  { cx: 26, cz: -26, hx: 4.5, hz: 4.5, height: 5.2, kind: 'pillar', color: '#334155' },
+  { cx: -26, cz: 26, hx: 4.5, hz: 4.5, height: 5.2, kind: 'pillar', color: '#334155' },
+  { cx: 26, cz: 26, hx: 4.5, hz: 4.5, height: 5.2, kind: 'pillar', color: '#334155' },
+  // 4 cargo shipping containers around the outer ring
+  { cx: -52, cz: -20, hx: 3.4, hz: 8.2, height: 3.6, kind: 'container', color: '#b45309' },
+  { cx: 52, cz: 20, hx: 3.4, hz: 8.2, height: 3.6, kind: 'container', color: '#1d4ed8' },
+  { cx: 20, cz: -54, hx: 8.2, hz: 3.4, height: 3.6, kind: 'container', color: '#dc2626' },
+  { cx: -20, cz: 54, hx: 8.2, hz: 3.4, height: 3.6, kind: 'container', color: '#065f46' },
+];
+
+export const ARENA_SPAWNS: Array<{ x: number; z: number; heading: number }> = [
+  { x: 0, z: 58, heading: 0 },
+  { x: 0, z: -58, heading: Math.PI },
+  { x: -58, z: 0, heading: -Math.PI * 0.5 },
+  { x: 58, z: 0, heading: Math.PI * 0.5 },
+  { x: -46, z: 46, heading: -Math.PI * 0.25 },
+  { x: 46, z: -46, heading: Math.PI * 0.75 },
+];
+
+/**
+ * Returns deck height (Y) at world (x, z) inside Vortex Yard, including stunt ramps.
+ */
+export function sampleArenaHeight(x: number, z: number): { height: number; onRamp: boolean; slopeVyBoost: number } {
+  let maxY = 0;
+  let onRamp = false;
+  let slopeVyBoost = 0;
+  for (const r of ARENA_RAMPS) {
+    if (r.dir === 'north' || r.dir === 'south') {
+      const halfW = r.width * 0.5;
+      const halfL = r.length * 0.5;
+      if (Math.abs(x - r.cx) <= halfW && Math.abs(z - r.cz) <= halfL) {
+        const t = r.dir === 'north'
+          ? (r.cz + halfL - z) / r.length
+          : (z - (r.cz - halfL)) / r.length;
+        const clamped = Math.max(0, Math.min(1, t));
+        const y = clamped * r.height;
+        if (y > maxY) {
+          maxY = y;
+          onRamp = true;
+          slopeVyBoost = r.height / r.length;
+        }
+      }
+    } else {
+      const halfW = r.width * 0.5;
+      const halfL = r.length * 0.5;
+      if (Math.abs(z - r.cz) <= halfW && Math.abs(x - r.cx) <= halfL) {
+        const t = r.dir === 'west'
+          ? (r.cx + halfL - x) / r.length
+          : (x - (r.cx - halfL)) / r.length;
+        const clamped = Math.max(0, Math.min(1, t));
+        const y = clamped * r.height;
+        if (y > maxY) {
+          maxY = y;
+          onRamp = true;
+          slopeVyBoost = r.height / r.length;
+        }
+      }
+    }
+  }
+  return { height: maxY, onRamp, slopeVyBoost };
+}
+
+/**
+ * Resolves perimeter wall and cover pillar/container collisions inside the open arena.
+ * Returns normalized impact intensity (0..1).
+ */
+export function resolveArenaObstacles(
+  state: CarPhysicsState,
+  carRadius = 1.65,
+  halfBound = ARENA_HALF_SIZE - 1.8
+): number {
+  let maxImpact = 0;
+
+  // Perimeter jersey walls
+  if (state.x > halfBound) {
+    state.x = halfBound;
+    if (state.vx > 0) {
+      maxImpact = Math.max(maxImpact, Math.min(1, state.vx / 22));
+      state.vx = -state.vx * 0.35;
+      state.vz *= 0.88;
+    }
+  } else if (state.x < -halfBound) {
+    state.x = -halfBound;
+    if (state.vx < 0) {
+      maxImpact = Math.max(maxImpact, Math.min(1, -state.vx / 22));
+      state.vx = -state.vx * 0.35;
+      state.vz *= 0.88;
+    }
+  }
+
+  if (state.z > halfBound) {
+    state.z = halfBound;
+    if (state.vz > 0) {
+      maxImpact = Math.max(maxImpact, Math.min(1, state.vz / 22));
+      state.vz = -state.vz * 0.35;
+      state.vx *= 0.88;
+    }
+  } else if (state.z < -halfBound) {
+    state.z = -halfBound;
+    if (state.vz < 0) {
+      maxImpact = Math.max(maxImpact, Math.min(1, -state.vz / 22));
+      state.vz = -state.vz * 0.35;
+      state.vx *= 0.88;
+    }
+  }
+
+  // Reinforced cover pillars & shipping containers (AABB push-out)
+  for (const p of ARENA_PILLARS) {
+    const ex = p.hx + carRadius;
+    const ez = p.hz + carRadius;
+    const dx = state.x - p.cx;
+    const dz = state.z - p.cz;
+    if (Math.abs(dx) < ex && Math.abs(dz) < ez) {
+      const penX = ex - Math.abs(dx);
+      const penZ = ez - Math.abs(dz);
+      if (penX < penZ) {
+        const sign = dx >= 0 ? 1 : -1;
+        state.x = p.cx + sign * ex;
+        const vn = state.vx * sign;
+        if (vn < 0) {
+          maxImpact = Math.max(maxImpact, Math.min(1, -vn / 18));
+          state.vx -= sign * vn * 1.35;
+          state.vz *= 0.86;
+        }
+      } else {
+        const sign = dz >= 0 ? 1 : -1;
+        state.z = p.cz + sign * ez;
+        const vn = state.vz * sign;
+        if (vn < 0) {
+          maxImpact = Math.max(maxImpact, Math.min(1, -vn / 18));
+          state.vz -= sign * vn * 1.35;
+          state.vx *= 0.86;
+        }
+      }
+    }
+  }
+
+  state.hitWallIntensity = Math.max(state.hitWallIntensity, maxImpact);
+  return maxImpact;
+}
+

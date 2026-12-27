@@ -6,6 +6,7 @@ import {
   canDamageTarget,
   createInitialCombatStats,
   createProjectileSpawn,
+  getCombatUpgradesEffect,
   isProjectileHit,
   normalizeTeamCode,
 } from './combat.ts';
@@ -60,5 +61,18 @@ describe('combat logic', () => {
     assert.ok(p.vz < -100, 'rocket carries carrier speed forward');
     assert.equal(isProjectileHit(0, -10, 1.5, -10.5, 3.0), true);
     assert.equal(isProjectileHit(0, -10, 6.0, -10.0, 3.0), false);
+  });
+
+  it('scales HP, shield, rocket cap, and weapon damage with combat upgrades', () => {
+    const base = getCombatUpgradesEffect({ armor: 0, weapons: 0, rockets: 0 });
+    const maxed = getCombatUpgradesEffect({ armor: 3, weapons: 3, rockets: 3 });
+    assert.equal(base.maxHp, 100);
+    assert.equal(maxed.maxHp, 175);
+    assert.equal(maxed.maxShield, 95);
+    assert.equal(maxed.maxRockets, 12);
+    assert.ok(maxed.gunDamage > base.gunDamage);
+    assert.ok(maxed.rocketDamage > base.rocketDamage);
+    assert.ok(maxed.ramDamage > base.ramDamage);
+    assert.ok(maxed.gunCooldownSec < base.gunCooldownSec);
   });
 });

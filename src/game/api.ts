@@ -1,6 +1,44 @@
 import type { CarId, LeaderboardEntry, PlatformKind, PlayerProfile, TrackId, WeatherId } from './types';
 
 const STORAGE_KEY = 'apex_vortex_profile_v1';
+const SERVER_URL_KEY = 'apex_vortex_server_url_v1';
+
+export function normalizeServerUrl(raw: string): string {
+  const trimmed = (raw || '').trim().replace(/\/+$/, '');
+  if (!trimmed) return '';
+  if (/^https?:\/\//i.test(trimmed)) return trimmed;
+  return `https://${trimmed}`;
+}
+
+export function getServerBaseUrl(): string {
+  try {
+    const stored = localStorage.getItem(SERVER_URL_KEY);
+    if (stored && stored.trim()) return normalizeServerUrl(stored);
+  } catch {
+    // ignore storage errors
+  }
+  const envUrl = (import.meta as unknown as { env?: { VITE_SERVER_URL?: string } }).env?.VITE_SERVER_URL;
+  return envUrl ? normalizeServerUrl(envUrl) : '';
+}
+
+export function setServerBaseUrl(raw: string): string {
+  const normalized = normalizeServerUrl(raw);
+  try {
+    if (normalized) {
+      localStorage.setItem(SERVER_URL_KEY, normalized);
+    } else {
+      localStorage.removeItem(SERVER_URL_KEY);
+    }
+  } catch {
+    // ignore storage errors
+  }
+  return normalized;
+}
+
+export function apiUrl(path: string): string {
+  const base = getServerBaseUrl();
+  return base ? `${base}${path}` : path;
+}
 
 export function detectPlatform(): PlatformKind {
   if (typeof window === 'undefined') return 'PC';
@@ -29,7 +67,7 @@ export function saveLocalProfile(profile: PlayerProfile) {
 
 export async function pushCloudProfile(profile: PlayerProfile): Promise<{ ok: boolean; error?: string }> {
   try {
-    const res = await fetch(`/api/profile/${encodeURIComponent(profile.saveCode)}`, {
+    const res = await fetch(apiUrl(`/api/profile/${encodeURIComponent(profile.saveCode)}`), {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(profile),
@@ -46,7 +84,7 @@ export async function pushCloudProfile(profile: PlayerProfile): Promise<{ ok: bo
 
 export async function pullCloudProfile(saveCode: string): Promise<{ profile?: PlayerProfile; error?: string }> {
   try {
-    const res = await fetch(`/api/profile/${encodeURIComponent(saveCode.trim().toUpperCase())}`);
+    const res = await fetch(apiUrl(`/api/profile/${encodeURIComponent(saveCode.trim().toUpperCase())}`));
     const data = await res.json().catch(() => ({}));
     if (!res.ok) {
       return { error: data.error || 'Save code not found.' };
@@ -62,14 +100,18 @@ export async function fetchLeaderboards(params: {
   weatherId?: WeatherId;
   tournamentId?: string;
 }): Promise<LeaderboardEntry[]> {
-  const qs = new URLSearchParams();
-  if (params.tournamentId) qs.set('tournamentId', params.tournamentId);
-  if (params.trackId) qs.set('trackId', params.trackId);
-  if (params.weatherId) qs.set('weatherId', params.weatherId);
-  const res = await fetch(`/api/leaderboards?${qs.toString()}`);
-  if (!res.ok) return [];
-  const data = await res.json();
-  return (data.entries || []) as LeaderboardEntry[];
+  try {
+    const qs = new URLSearchParams();
+    if (params.tournamentId) qs.set('tournamentId', params.tournamentId);
+    if (params.trackId) qs.set('trackId', params.trackId);
+    if (params.weatherId) qs.set('weatherId', params.weatherId);
+    const res = await fetch(apiUrl(`/api/leaderboards?${qs.toString()}`));
+    if (!res.ok) return [];
+    const data = await res.json();
+    return (data.entries || []) as LeaderboardEntry[];
+  } catch {
+    return [];
+  }
 }
 
 export async function submitLeaderboardEntry(payload: {
@@ -83,7 +125,7 @@ export async function submitLeaderboardEntry(payload: {
   tournamentId?: string;
 }): Promise<void> {
   try {
-    await fetch('/api/leaderboards', {
+    await fetch(apiUrl('/api/leaderboards'), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),

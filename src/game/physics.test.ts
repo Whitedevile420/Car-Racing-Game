@@ -2,10 +2,13 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { TRACK_BY_ID, WEATHER_BY_ID, CAR_BY_ID } from './catalog';
 import {
+  ARENA_HALF_SIZE,
   buildSampledTrack,
   createGridCarState,
   stepCarPhysics,
+  resolveArenaObstacles,
   resolveCarCollision,
+  sampleArenaHeight,
   computeGearAndRpm,
 } from './physics';
 
@@ -96,4 +99,37 @@ test('gear computation climbs across speed band', () => {
   assert.equal(computeGearAndRpm(0, 320).gear, 1);
   assert.ok(computeGearAndRpm(140, 320).gear >= 3);
   assert.equal(computeGearAndRpm(330, 320).gear, 7);
+});
+
+test('arena ramp sampling elevates smoothly toward launch lip', () => {
+  const flat = sampleArenaHeight(0, 0);
+  assert.equal(flat.onRamp, false);
+  assert.equal(flat.height, 0);
+
+  // North ramp sits at cx=0, cz=-32, length=16 facing inward toward center (z from -40 low to -24 high)
+  const mid = sampleArenaHeight(0, -32);
+  const lip = sampleArenaHeight(0, -24.5);
+  assert.equal(mid.onRamp, true);
+  assert.ok(lip.height > mid.height && mid.height > 1.0, 'height should climb toward launch lip');
+});
+
+test('arena obstacles clamp perimeter bounds and push cars out of cover pillars', () => {
+  const spec = TRACK_BY_ID.arena;
+  const track = buildSampledTrack(spec.controlPoints, spec.roadWidth, 120);
+  const car = createGridCarState(track, 0);
+
+  // Test perimeter wall clamp
+  car.x = ARENA_HALF_SIZE + 12;
+  car.vx = 20;
+  resolveArenaObstacles(car, 1.7, ARENA_HALF_SIZE - 2.0);
+  assert.ok(car.x <= ARENA_HALF_SIZE - 2.0, 'car should stay inside arena perimeter');
+  assert.ok(car.vx < 0, 'wall should bounce outward velocity back inward');
+
+  // Test cover pillar push-out (pillar at -26, -26 with hx=4.5, hz=4.5)
+  car.x = -26;
+  car.z = -24.5;
+  car.vz = -15;
+  const impact = resolveArenaObstacles(car, 1.7, ARENA_HALF_SIZE - 2.0);
+  assert.ok(impact > 0, 'pillar collision should report impact intensity');
+  assert.ok(Math.abs(car.z - -26) >= 4.5 + 1.69, 'car should be pushed clear of pillar');
 });

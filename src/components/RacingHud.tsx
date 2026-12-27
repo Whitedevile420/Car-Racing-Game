@@ -126,21 +126,21 @@ export function RacingHud({
         </div>
 
         {/* Top-Center: Persistent Brand Strip + Battle Scoreboard */}
-        <div className="flex flex-col items-center gap-1 min-w-0">
+        <div className="flex flex-col items-center gap-1 min-w-0 shrink-0">
           <div
-            className="hidden sm:flex items-center gap-2.5 px-3 py-1 bg-[#090b10]/86 border rounded-sm max-w-[340px]"
+            className="hidden sm:flex items-center gap-2.5 px-3 py-1 bg-[#090b10]/86 border rounded-sm whitespace-nowrap shrink-0"
             style={{ borderColor: `${accentHex}66` }}
           >
             <span
-              className="font-display font-extrabold text-[10px] lg:text-xs tracking-[0.2em] lg:tracking-[0.26em] truncate"
+              className="font-display font-extrabold text-[10px] lg:text-xs tracking-[0.16em] lg:tracking-[0.2em] whitespace-nowrap"
               style={{ color: accentHex }}
             >
               {brandName}
             </span>
             {plateText && (
               <>
-                <span aria-hidden="true" className="text-white/25 hidden lg:inline">|</span>
-                <span className="hidden lg:inline font-mono-num text-[11px] font-bold tracking-widest text-slate-200">
+                <span aria-hidden="true" className="text-white/25 hidden lg:inline shrink-0">|</span>
+                <span className="hidden lg:inline font-mono-num text-[11px] font-bold tracking-widest text-slate-200 whitespace-nowrap shrink-0">
                   {plateText}
                 </span>
               </>

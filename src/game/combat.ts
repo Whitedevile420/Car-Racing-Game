@@ -1,4 +1,4 @@
-import type { TeamId, WeaponKind } from './types';
+import type { TeamId, UpgradeLevels, WeaponKind } from './types';
 
 export interface CombatInput {
   fire: boolean;
@@ -52,6 +52,35 @@ export const BATTLE_MAX_ROCKETS = 6;
 export const BATTLE_RESPAWN_SEC = 2.6;
 export const BATTLE_TARGET_KILLS = 10;
 
+export interface CombatUpgradeEffects {
+  maxHp: number;
+  maxShield: number;
+  startShield: number;
+  maxRockets: number;
+  startRockets: number;
+  gunDamage: number;
+  rocketDamage: number;
+  ramDamage: number;
+  gunCooldownSec: number;
+}
+
+export function getCombatUpgradesEffect(upgrades?: Partial<UpgradeLevels>): CombatUpgradeEffects {
+  const armor = Math.max(0, Math.min(3, Math.floor(upgrades?.armor ?? 0)));
+  const weapons = Math.max(0, Math.min(3, Math.floor(upgrades?.weapons ?? 0)));
+  const rockets = Math.max(0, Math.min(3, Math.floor(upgrades?.rockets ?? 0)));
+  return {
+    maxHp: BATTLE_MAX_HP + armor * 25,
+    maxShield: BATTLE_MAX_SHIELD + armor * 15,
+    startShield: 20 + armor * 15,
+    maxRockets: BATTLE_MAX_ROCKETS + rockets * 2,
+    startRockets: 4 + rockets * 2,
+    gunDamage: Math.round(WEAPON_SPECS.gun.damage * (1 + weapons * 0.22)),
+    rocketDamage: Math.round(WEAPON_SPECS.rocket.damage * (1 + rockets * 0.16 + weapons * 0.1)),
+    ramDamage: Math.round(WEAPON_SPECS.ram.damage * (1 + armor * 0.18)),
+    gunCooldownSec: Math.max(0.11, WEAPON_SPECS.gun.cooldownSec - weapons * 0.015),
+  };
+}
+
 export interface ProjectileData {
   id: string;
   ownerId: string;
@@ -64,6 +93,7 @@ export interface ProjectileData {
   vx: number;
   vz: number;
   life: number;
+  damage?: number;
   isRemote?: boolean;
 }
 
@@ -80,11 +110,12 @@ export interface CombatStats {
   team: TeamId;
 }
 
-export function createInitialCombatStats(team: TeamId = 'ffa'): CombatStats {
+export function createInitialCombatStats(team: TeamId = 'ffa', upgrades?: Partial<UpgradeLevels>): CombatStats {
+  const fx = getCombatUpgradesEffect(upgrades);
   return {
-    hp: BATTLE_MAX_HP,
-    shield: 20,
-    rockets: 4,
+    hp: fx.maxHp,
+    shield: fx.startShield,
+    rockets: fx.startRockets,
     kills: 0,
     deaths: 0,
     respawnTimer: 0,
