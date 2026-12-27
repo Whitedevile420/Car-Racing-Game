@@ -2,7 +2,6 @@
   "appId": "com.dkenterprisess.apexvortex",
   "appName": "Apex Vortex",
   "webDir": "dist",
-  "bundledWebRuntime": false,
   "server": {
     "androidScheme": "https"
   },

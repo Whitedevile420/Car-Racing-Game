@@ -8,6 +8,8 @@ on:
 jobs:
   build-apk:
     runs-on: ubuntu-latest
+    env:
+      GRADLE_OPTS: -Xmx2048m
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -24,7 +26,17 @@ jobs:
           java-version: '21'
 
       - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
+        uses: android-actions/setup-android@v4
+        with:
+          packages: 'platform-tools platforms;android-35 build-tools;35.0.0'
+
+      - name: Show tool versions
+        run: |
+          node -v
+          npm -v
+          java -version
+          echo "ANDROID_HOME=${ANDROID_HOME}"
+          echo "ANDROID_SDK_ROOT=${ANDROID_SDK_ROOT}"
 
       - name: Install web dependencies
         run: npm install --legacy-peer-deps
@@ -39,24 +51,36 @@ jobs:
             npx cap add android
           fi
 
-      - name: Apply Apex Vortex app icon
-        run: |
-          rm -rf android/app/src/main/res/mipmap-anydpi-v26
-          for dir in mipmap-mdpi mipmap-hdpi mipmap-xhdpi mipmap-xxhdpi mipmap-xxxhdpi; do
-            mkdir -p "android/app/src/main/res/$dir"
-            cp public/pwa-512x512.png "android/app/src/main/res/$dir/ic_launcher.png"
-            cp public/pwa-512x512.png "android/app/src/main/res/$dir/ic_launcher_round.png"
-            cp public/pwa-512x512.png "android/app/src/main/res/$dir/ic_launcher_foreground.png"
-          done
-
       - name: Sync web assets to Android
         run: npx cap sync android
+
+      - name: Apply Apex Vortex 8-bit launcher icons
+        run: |
+          rm -rf android/app/src/main/res/mipmap-anydpi-v26
+          if command -v convert >/dev/null 2>&1; then
+            for pair in "mipmap-mdpi:48" "mipmap-hdpi:72" "mipmap-xhdpi:96" "mipmap-xxhdpi:144" "mipmap-xxxhdpi:192"; do
+              dir="${pair%%:*}"
+              size="${pair##*:}"
+              mkdir -p "android/app/src/main/res/$dir"
+              convert public/pwa-512x512.png -resize "${size}x${size}" -depth 8 "PNG32:android/app/src/main/res/$dir/ic_launcher.png"
+              convert public/pwa-512x512.png -resize "${size}x${size}" -depth 8 "PNG32:android/app/src/main/res/$dir/ic_launcher_round.png"
+            done
+          else
+            for dir in mipmap-mdpi mipmap-hdpi mipmap-xhdpi mipmap-xxhdpi mipmap-xxxhdpi; do
+              mkdir -p "android/app/src/main/res/$dir"
+              cp public/pwa-192x192.png "android/app/src/main/res/$dir/ic_launcher.png"
+              cp public/pwa-192x192.png "android/app/src/main/res/$dir/ic_launcher_round.png"
+            done
+          fi
+
+      - name: Accept Android SDK licenses
+        run: yes | "${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager" --licenses || true
 
       - name: Build debug APK
         working-directory: android
         run: |
           chmod +x gradlew
-          ./gradlew assembleDebug
+          ./gradlew assembleDebug --no-daemon --stacktrace
 
       - name: Upload Android APK artifact
         uses: actions/upload-artifact@v4
