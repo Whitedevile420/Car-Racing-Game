@@ -57,8 +57,8 @@ export function CareerPanel({
   }, 0);
 
   return (
-    <div className="fixed inset-0 z-30 flex items-center justify-center p-4 sm:p-6 bg-[#06070a]/76">
-      <div className="w-full max-w-[920px] max-h-[86vh] bg-[#0b0e15] border border-white/12 rounded-sm flex flex-col animate-slide-up">
+    <div className="fixed inset-0 z-30 flex items-center justify-center safe-pad-screen bg-[#06070a]/76">
+      <div className="w-full max-w-[920px] max-h-[92dvh] bg-[#0b0e15] border border-white/12 rounded-sm flex flex-col animate-slide-up">
         <div className="px-6 py-1.5 bg-[#07090e] border-b border-white/8 text-[10px] font-bold tracking-[0.26em] text-amber-400">
           {BRAND_NAME}
         </div>
@@ -224,8 +224,8 @@ export function MultiplayerPanel({
     m === 'team_battle' ? 'Team Battle' : m === 'battle' ? 'Battle FFA' : 'Race';
 
   return (
-    <div className="fixed inset-0 z-30 flex items-center justify-center p-4 sm:p-6 bg-[#06070a]/76">
-      <div className="w-full max-w-[960px] max-h-[88vh] bg-[#0b0e15] border border-white/12 rounded-sm flex flex-col animate-slide-up">
+    <div className="fixed inset-0 z-30 flex items-center justify-center safe-pad-screen bg-[#06070a]/76">
+      <div className="w-full max-w-[960px] max-h-[92dvh] bg-[#0b0e15] border border-white/12 rounded-sm flex flex-col animate-slide-up">
         <div className="px-6 py-1.5 bg-[#07090e] border-b border-white/8 text-[10px] font-bold tracking-[0.26em] text-amber-400">
           {BRAND_NAME}
         </div>
@@ -591,8 +591,8 @@ export function RankingsPanel({
   }, [trackFilter, weatherFilter]);
 
   return (
-    <div className="fixed inset-0 z-30 flex items-center justify-center p-4 sm:p-6 bg-[#06070a]/76">
-      <div className="w-full max-w-[920px] max-h-[86vh] bg-[#0b0e15] border border-white/12 rounded-sm flex flex-col animate-slide-up">
+    <div className="fixed inset-0 z-30 flex items-center justify-center safe-pad-screen bg-[#06070a]/76">
+      <div className="w-full max-w-[920px] max-h-[92dvh] bg-[#0b0e15] border border-white/12 rounded-sm flex flex-col animate-slide-up">
         <div className="px-6 py-1.5 bg-[#07090e] border-b border-white/8 text-[10px] font-bold tracking-[0.26em] text-amber-400">
           {BRAND_NAME}
         </div>
@@ -661,7 +661,8 @@ export function RankingsPanel({
               ) : entries.length === 0 ? (
                 <div className="py-12 text-center text-xs text-slate-400">No times recorded for this filter yet.</div>
               ) : (
-                <table className="w-full text-left text-xs border-collapse">
+                <div className="overflow-x-auto racing-scroll">
+                <table className="w-full min-w-[460px] text-left text-xs border-collapse">
                   <thead>
                     <tr className="text-slate-400 border-b border-white/10">
                       <th className="py-2.5 pr-3">Rank</th>
@@ -685,6 +686,7 @@ export function RankingsPanel({
                     ))}
                   </tbody>
                 </table>
+                </div>
               )}
             </div>
           ) : (
@@ -749,8 +751,8 @@ export function ProfilePanel({
   };
 
   return (
-    <div className="fixed inset-0 z-30 flex items-center justify-center p-4 sm:p-6 bg-[#06070a]/76">
-      <div className="w-full max-w-[820px] max-h-[86vh] bg-[#0b0e15] border border-white/12 rounded-sm flex flex-col animate-slide-up">
+    <div className="fixed inset-0 z-30 flex items-center justify-center safe-pad-screen bg-[#06070a]/76">
+      <div className="w-full max-w-[820px] max-h-[92dvh] bg-[#0b0e15] border border-white/12 rounded-sm flex flex-col animate-slide-up">
         <div className="px-6 py-1.5 bg-[#07090e] border-b border-white/8 text-[10px] font-bold tracking-[0.26em] text-amber-400">
           {BRAND_NAME}
         </div>
@@ -888,8 +890,8 @@ export function PauseModal({
   onTitle: () => void;
 }) {
   return (
-    <div className="fixed inset-0 z-40 flex items-center justify-center p-4 bg-[#06070a]/78">
-      <div className="w-full max-w-[360px] bg-[#0b0e15] border border-white/14 rounded-sm overflow-hidden text-center animate-slide-up">
+    <div className="fixed inset-0 z-40 flex items-center justify-center safe-pad-screen bg-[#06070a]/78">
+      <div className="w-full max-w-[360px] max-h-[92dvh] overflow-y-auto bg-[#0b0e15] border border-white/14 rounded-sm text-center animate-slide-up">
         <div className="px-4 py-1.5 bg-[#07090e] border-b border-white/8 text-[10px] font-bold tracking-[0.24em] text-amber-400">
           {BRAND_NAME}
         </div>
@@ -934,8 +936,8 @@ export function ResultsModal({
 }) {
   const podium = result.position <= 3;
   return (
-    <div className="fixed inset-0 z-40 flex items-center justify-center p-4 bg-[#06070a]/82">
-      <div className="w-full max-w-[640px] bg-[#0b0e15] border border-white/14 rounded-sm overflow-hidden animate-slide-up">
+    <div className="fixed inset-0 z-40 flex items-center justify-center safe-pad-screen bg-[#06070a]/82">
+      <div className="w-full max-w-[640px] max-h-[92dvh] overflow-y-auto bg-[#0b0e15] border border-white/14 rounded-sm animate-slide-up">
         <div className="px-6 py-1.5 bg-[#07090e] border-b border-white/8 text-[10px] font-bold tracking-[0.26em] text-amber-400">
           {BRAND_NAME}
         </div>

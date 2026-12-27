@@ -241,10 +241,15 @@ export default function App() {
 
   // Mount isolated 3D engine & WebSocket client ONCE
   useEffect(() => {
-    setIsTouchDevice(
-      typeof window !== 'undefined' &&
-        (window.matchMedia?.('(pointer: coarse)').matches || window.innerWidth < 768)
-    );
+    const updateTouchDetect = () => {
+      setIsTouchDevice(
+        typeof window !== 'undefined' &&
+          (window.matchMedia?.('(pointer: coarse)').matches || window.innerWidth <= 900)
+      );
+    };
+    updateTouchDetect();
+    window.addEventListener('resize', updateTouchDetect);
+    window.addEventListener('orientationchange', updateTouchDetect);
 
     const mount = mountRef.current;
     if (!mount) return;
@@ -334,7 +339,29 @@ export default function App() {
       document.body.dataset.state = 'title';
     }
 
+    // Global Android WebView / mobile Safari audio unlock on any first user gesture or app resume
+    const unlockAudio = () => {
+      engineRef.current?.audio.unlock();
+    };
+    const onVisibilityResume = () => {
+      if (document.visibilityState === 'visible') {
+        engineRef.current?.audio.unlock();
+      }
+    };
+    window.addEventListener('pointerdown', unlockAudio, { passive: true });
+    window.addEventListener('touchstart', unlockAudio, { passive: true });
+    window.addEventListener('click', unlockAudio, { passive: true });
+    window.addEventListener('pageshow', unlockAudio, { passive: true });
+    document.addEventListener('visibilitychange', onVisibilityResume);
+
     return () => {
+      window.removeEventListener('resize', updateTouchDetect);
+      window.removeEventListener('orientationchange', updateTouchDetect);
+      window.removeEventListener('pointerdown', unlockAudio);
+      window.removeEventListener('touchstart', unlockAudio);
+      window.removeEventListener('click', unlockAudio);
+      window.removeEventListener('pageshow', unlockAudio);
+      document.removeEventListener('visibilitychange', onVisibilityResume);
       mp.dispose();
       mpRef.current = null;
       engine.dispose();
@@ -394,6 +421,7 @@ export default function App() {
   }, [lastConfig, quickTrack, quickWeather, startRaceWithConfig, updateProfileState]);
 
   const handleToggleMute = () => {
+    engineRef.current?.audio.unlock();
     updateProfileState((prev) => {
       const nextMuted = !prev.muted;
       engineRef.current?.audio.setMuted(nextMuted);
@@ -565,15 +593,16 @@ export default function App() {
 
       {/* ───────────────────── TITLE SCREEN ───────────────────── */}
       {screen === 'title' && (
-        <div className="fixed inset-0 z-20 flex flex-col justify-between p-6 sm:p-10 pb-0">
+        <div className="fixed inset-0 z-20 flex flex-col justify-between overflow-y-auto overflow-x-hidden">
+          <div className="flex-1 flex flex-col justify-between safe-pad-title pb-2 min-h-0">
           {/* Top Branding & Utility Bar */}
-          <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center justify-between gap-2 min-w-0 shrink-0">
             <div
-              className="flex items-center gap-3 px-4 py-2 bg-[#090b10]/86 border rounded-sm"
+              className="flex items-center gap-2 px-2.5 sm:px-4 py-1.5 sm:py-2 bg-[#090b10]/86 border rounded-sm min-w-0 max-w-[66vw] sm:max-w-none"
               style={{ borderColor: `${accent.primary}70` }}
             >
               <span
-                className="font-display font-extrabold text-xs sm:text-sm tracking-[0.24em]"
+                className="font-display font-extrabold text-[10px] sm:text-sm tracking-[0.16em] sm:tracking-[0.24em] truncate"
                 style={{ color: accent.primary }}
               >
                 {BRAND_NAME}
@@ -588,8 +617,8 @@ export default function App() {
               )}
             </div>
 
-            <div className="flex items-center gap-2.5 sm:gap-3">
-              <div className="hidden sm:flex items-center gap-2.5 text-xs text-slate-200 px-3 py-2 bg-[#090b10]/82 border border-white/12 rounded-sm">
+            <div className="flex items-center gap-1.5 sm:gap-3 shrink-0">
+              <div className="hidden md:flex items-center gap-2.5 text-xs text-slate-200 px-3 py-2 bg-[#090b10]/82 border border-white/12 rounded-sm">
                 <span className="font-medium">{profile.driverName}</span>
                 <span aria-hidden="true" className="text-slate-500">·</span>
                 <span className="font-mono-num font-semibold" style={{ color: accent.primary }}>
@@ -603,7 +632,7 @@ export default function App() {
                 type="button"
                 aria-label="Customize Game"
                 onClick={() => openSettingsFrom('title')}
-                className="h-9 px-3 flex items-center gap-1.5 bg-[#090b10]/82 hover:bg-[#161b26] border border-white/15 text-slate-200 text-xs font-semibold rounded-sm cursor-pointer"
+                className="h-8 sm:h-9 px-2 sm:px-3 flex items-center gap-1.5 bg-[#090b10]/82 hover:bg-[#161b26] border border-white/15 text-slate-200 text-xs font-semibold rounded-sm cursor-pointer"
               >
                 <Sliders className="w-3.5 h-3.5" style={{ color: accent.primary }} />
                 <span className="hidden sm:inline">Customize</span>
@@ -612,26 +641,37 @@ export default function App() {
                 type="button"
                 aria-label={profile.muted ? 'Unmute' : 'Mute'}
                 onClick={handleToggleMute}
-                className="h-9 w-9 flex items-center justify-center bg-[#090b10]/80 hover:bg-[#161b26] border border-white/15 text-slate-200 rounded-sm cursor-pointer"
+                className="h-8 w-8 sm:h-9 sm:w-9 flex items-center justify-center bg-[#090b10]/80 hover:bg-[#161b26] border border-white/15 text-slate-200 rounded-sm cursor-pointer"
               >
                 {profile.muted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
               </button>
             </div>
           </div>
 
-          {/* Left-third negative space title lockup + primary action */}
-          <div className="my-auto max-w-[540px] space-y-6 animate-slide-up">
+          {/* Responsive title lockup + primary action */}
+          <div className="my-auto py-2 sm:py-4 w-full max-w-[540px] space-y-3 sm:space-y-5 animate-slide-up landscape-compact-title">
             <TitleEmblem accentHex={accent.primary} />
 
+            {/* Mobile compact credit strip */}
+            <div className="flex md:hidden items-center gap-2 text-[11px] text-slate-200 font-medium hud-text-shadow">
+              <span>{profile.driverName}</span>
+              <span aria-hidden="true" className="text-slate-500">·</span>
+              <span className="font-mono-num font-bold" style={{ color: accent.primary }}>
+                {profile.credits.toLocaleString()} CR
+              </span>
+              <span aria-hidden="true" className="text-slate-500">·</span>
+              <span className="text-slate-300">Lv {profile.level}</span>
+            </div>
+
             {/* Compact Track & Weather Selector */}
-            <div className="space-y-2">
-              <div className="flex flex-wrap items-center gap-2">
+            <div className="space-y-1.5 sm:space-y-2">
+              <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
                 {TRACKS.map((t) => (
                   <button
                     key={t.id}
                     type="button"
                     onClick={() => handlePreviewChange(t.id, quickWeather)}
-                    className={`px-3.5 py-1.5 text-xs font-semibold rounded-sm border transition-colors cursor-pointer whitespace-nowrap ${
+                    className={`px-2.5 sm:px-3.5 py-1 sm:py-1.5 text-[11px] sm:text-xs font-semibold rounded-sm border transition-colors cursor-pointer whitespace-nowrap ${
                       quickTrack === t.id
                         ? 'bg-white/18 border-amber-400 text-white'
                         : 'bg-[#090b10]/76 border-white/14 text-slate-300 hover:text-white'
@@ -641,13 +681,13 @@ export default function App() {
                   </button>
                 ))}
               </div>
-              <div className="flex flex-wrap items-center gap-2">
+              <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
                 {WEATHERS.map((w) => (
                   <button
                     key={w.id}
                     type="button"
                     onClick={() => handlePreviewChange(quickTrack, w.id)}
-                    className={`px-3 py-1.5 text-xs font-medium rounded-sm border transition-colors cursor-pointer whitespace-nowrap ${
+                    className={`px-2.5 sm:px-3 py-1 sm:py-1.5 text-[11px] sm:text-xs font-medium rounded-sm border transition-colors cursor-pointer whitespace-nowrap ${
                       quickWeather === w.id
                         ? 'bg-amber-500/24 border-amber-400 text-amber-200'
                         : 'bg-[#090b10]/76 border-white/14 text-slate-300 hover:text-white'
@@ -660,11 +700,12 @@ export default function App() {
             </div>
 
             {/* Primary CTA */}
-            <div className="flex flex-wrap items-center gap-3 pt-1">
+            <div className="flex flex-wrap items-center gap-2 sm:gap-3 pt-0.5">
               <button
                 type="button"
                 data-start="true"
-                onClick={() =>
+                onClick={() => {
+                  engineRef.current?.audio.unlock();
                   startRaceWithConfig({
                     mode: 'quick',
                     trackId: quickTrack,
@@ -672,18 +713,19 @@ export default function App() {
                     laps: profile.settings.raceLaps,
                     opponents: profile.settings.raceOpponents,
                     aiSkill: profile.settings.raceAiSkill,
-                  })
-                }
+                  });
+                }}
                 style={{ backgroundColor: accent.primary }}
-                className="px-7 py-3.5 hover:brightness-110 active:scale-[0.98] text-black font-display font-extrabold text-base sm:text-lg tracking-widest rounded-sm transition-all cursor-pointer flex items-center gap-2"
+                className="px-4 sm:px-7 py-2.5 sm:py-3.5 landscape-compact-btn hover:brightness-110 active:scale-[0.98] text-black font-display font-extrabold text-sm sm:text-lg tracking-wider sm:tracking-widest rounded-sm transition-all cursor-pointer flex items-center gap-1.5 sm:gap-2"
               >
-                <Flag className="w-5 h-5" />
+                <Flag className="w-4 h-4 sm:w-5 sm:h-5" />
                 RACE NOW
               </button>
 
               <button
                 type="button"
-                onClick={() =>
+                onClick={() => {
+                  engineRef.current?.audio.unlock();
                   startRaceWithConfig({
                     mode: 'team_battle',
                     trackId: quickTrack,
@@ -693,9 +735,9 @@ export default function App() {
                     aiSkill: profile.settings.raceAiSkill,
                     team: 'red',
                     isOfflineBattle: true,
-                  })
-                }
-                className="px-5 py-3.5 bg-red-600 hover:bg-red-500 active:scale-[0.98] border border-red-400/50 text-white font-display font-extrabold text-sm sm:text-base tracking-wider rounded-sm transition-all cursor-pointer flex items-center gap-2"
+                  });
+                }}
+                className="px-3.5 sm:px-5 py-2.5 sm:py-3.5 landscape-compact-btn bg-red-600 hover:bg-red-500 active:scale-[0.98] border border-red-400/50 text-white font-display font-extrabold text-xs sm:text-base tracking-wider rounded-sm transition-all cursor-pointer flex items-center gap-1.5 sm:gap-2"
               >
                 <Crosshair className="w-4 h-4" />
                 BATTLE
@@ -704,7 +746,7 @@ export default function App() {
               <button
                 type="button"
                 onClick={() => setScreen('garage')}
-                className="px-5 py-3.5 bg-[#0b0e15]/85 hover:bg-[#171c28] border border-white/18 text-white text-sm font-semibold rounded-sm transition-colors cursor-pointer flex items-center gap-2"
+                className="px-3.5 sm:px-5 py-2.5 sm:py-3.5 landscape-compact-btn bg-[#0b0e15]/85 hover:bg-[#171c28] border border-white/18 text-white text-xs sm:text-sm font-semibold rounded-sm transition-colors cursor-pointer flex items-center gap-1.5 sm:gap-2"
               >
                 <SlidersHorizontal className="w-4 h-4" style={{ color: accent.primary }} />
                 Garage
@@ -712,13 +754,13 @@ export default function App() {
             </div>
 
             {/* Secondary mode links */}
-            <nav className="flex flex-wrap items-center gap-x-5 gap-y-2 pt-1 text-sm font-medium text-slate-200 whitespace-nowrap">
+            <nav className="flex flex-wrap items-center gap-x-4 sm:gap-x-5 gap-y-1.5 pt-0.5 text-xs sm:text-sm font-medium text-slate-200 whitespace-nowrap">
               <button
                 type="button"
                 onClick={() => setScreen('career')}
                 className="flex items-center gap-1.5 hover:text-amber-400 transition-colors cursor-pointer hud-text-shadow"
               >
-                <Trophy className="w-4 h-4" /> Career
+                <Trophy className="w-3.5 h-3.5 sm:w-4 sm:h-4" /> Career
               </button>
               <button
                 type="button"
@@ -728,14 +770,14 @@ export default function App() {
                 }}
                 className="flex items-center gap-1.5 hover:text-amber-400 transition-colors cursor-pointer hud-text-shadow"
               >
-                <Users className="w-4 h-4" /> Multiplayer
+                <Users className="w-3.5 h-3.5 sm:w-4 sm:h-4" /> Multiplayer
               </button>
               <button
                 type="button"
                 onClick={() => setScreen('rankings')}
                 className="flex items-center gap-1.5 hover:text-amber-400 transition-colors cursor-pointer hud-text-shadow"
               >
-                <Globe className="w-4 h-4" /> Rankings
+                <Globe className="w-3.5 h-3.5 sm:w-4 sm:h-4" /> Rankings
               </button>
               <button
                 type="button"
@@ -745,32 +787,34 @@ export default function App() {
                 }}
                 className="flex items-center gap-1.5 hover:text-amber-400 transition-colors cursor-pointer hud-text-shadow"
               >
-                <Cloud className="w-4 h-4" /> Cloud Save
+                <Cloud className="w-3.5 h-3.5 sm:w-4 sm:h-4" /> Cloud Save
               </button>
               <button
                 type="button"
                 onClick={() => openSettingsFrom('title')}
-                className="flex items-center gap-1.5 hover:text-amber-400 transition-colors cursor-pointer hud-text-shadow"
+                className="hidden sm:flex items-center gap-1.5 hover:text-amber-400 transition-colors cursor-pointer hud-text-shadow"
               >
                 <Sliders className="w-4 h-4" /> Customize
               </button>
             </nav>
           </div>
+          </div>
 
-          {/* Flat control hint + smooth scrolling community marquee */}
-          <div className="space-y-3 -mx-6 sm:-mx-10">
-            <div className="px-6 sm:px-10 py-1.5 bg-[#080a0f]/74 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-200">
-              <span>WASD / Arrows Drive · Shift Nitro · Space Drift · C Camera · Esc Pause · Enter Start</span>
+          {/* Flat control hint + smooth scrolling community marquee (edge-to-edge on all phones) */}
+          <div className="w-full shrink-0">
+            <div className="px-4 sm:px-10 py-1 bg-[#080a0f]/74 flex flex-wrap items-center justify-between gap-2 text-[10px] sm:text-xs text-slate-200 landscape-compact-hide">
+              <span className="hidden md:inline">WASD / Arrows Drive · Shift Nitro · Space Drift · C Camera · Esc Pause · Enter Start</span>
+              <span className="md:hidden">Tap screen for Music & Sound · Portrait & Landscape Auto-Fit</span>
               <span className="font-semibold text-amber-400">Developed by DK Enterprisess · Coder DK</span>
             </div>
-            <div className="w-full overflow-hidden bg-[#080a0f]/92 border-t border-white/10 py-2">
-              <div className="animate-marquee flex items-center gap-10 text-xs text-slate-300 whitespace-nowrap">
+            <div className="w-full overflow-hidden bg-[#080a0f]/92 border-t border-white/10 py-1.5 sm:py-2 safe-bottom-bar">
+              <div className="animate-marquee flex items-center gap-8 sm:gap-10 text-[11px] sm:text-xs text-slate-300 whitespace-nowrap">
                 {[...CONTENT_UPDATES, ...CONTENT_UPDATES].map((item, idx) => (
-                  <span key={`${item.id}-${idx}`} className="flex items-center gap-2.5">
+                  <span key={`${item.id}-${idx}`} className="flex items-center gap-2">
                     <span className="text-amber-400 font-semibold">{item.tag}</span>
                     <span className="text-white font-medium">{item.title}</span>
-                    <span className="text-slate-400">{item.summary}</span>
-                    <span aria-hidden="true" className="text-slate-600 pl-6">·</span>
+                    <span className="text-slate-400 hidden sm:inline">{item.summary}</span>
+                    <span aria-hidden="true" className="text-slate-600 pl-4">·</span>
                   </span>
                 ))}
               </div>
@@ -945,7 +989,10 @@ export default function App() {
           settings={profile.settings}
           driverName={profile.driverName}
           onUpdateSettings={handleUpdateSettings}
-          onUpdateDriverName={(name) => updateProfileState((prev) => ({ ...prev, driverName: name }))}
+          onUpdateDriverName={(name) => {
+            engineRef.current?.setPlayerName(name);
+            updateProfileState((prev) => ({ ...prev, driverName: name }));
+          }}
           onClose={() => setScreen(settingsReturn)}
         />
       )}

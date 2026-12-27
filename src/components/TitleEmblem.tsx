@@ -6,10 +6,10 @@ interface TitleEmblemProps {
 
 export function TitleEmblem({ accentHex = '#f59e0b' }: TitleEmblemProps) {
   return (
-    <div className="select-none pointer-events-none">
+    <div className="select-none pointer-events-none max-w-full">
       <svg
         viewBox="0 0 540 156"
-        className="w-[340px] sm:w-[440px] md:w-[500px] h-auto drop-shadow-[0_12px_28px_rgba(0,0,0,0.75)]"
+        className="w-full max-w-[290px] sm:max-w-[420px] md:max-w-[500px] h-auto landscape-compact-emblem drop-shadow-[0_12px_28px_rgba(0,0,0,0.75)]"
         role="img"
         aria-label={`${BRAND_NAME} — Apex Vortex`}
       >

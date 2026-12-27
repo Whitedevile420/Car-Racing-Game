@@ -56,16 +56,16 @@ export function GaragePanel({
   const upgrades = profile.upgrades[car.id];
 
   return (
-    <div className="fixed inset-0 z-30 pointer-events-none flex flex-col justify-between p-4 sm:p-6">
+    <div className="fixed inset-0 z-30 pointer-events-none flex flex-col justify-between safe-pad-screen overflow-hidden">
       {/* Top Bar */}
-      <div className="flex items-center justify-between gap-4 pointer-events-auto">
-        <div className="flex items-center gap-3">
+      <div className="flex flex-wrap items-center justify-between gap-2 pointer-events-auto">
+        <div className="flex items-center gap-2">
           <button
             type="button"
             onClick={onBack}
-            className="flex items-center gap-2 bg-[#0a0c12]/90 hover:bg-[#151a24] border border-white/15 px-4 py-2 text-sm font-medium text-slate-100 rounded-sm cursor-pointer transition-colors"
+            className="flex items-center gap-1.5 bg-[#0a0c12]/90 hover:bg-[#151a24] border border-white/15 px-3 sm:px-4 py-1.5 sm:py-2 text-xs sm:text-sm font-medium text-slate-100 rounded-sm cursor-pointer transition-colors"
           >
-            <ArrowLeft className="w-4 h-4" />
+            <ArrowLeft className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
             Back
           </button>
           <div
@@ -76,9 +76,9 @@ export function GaragePanel({
           </div>
         </div>
 
-        <div className="flex items-center gap-4 bg-[#0a0c12]/90 border border-white/12 px-4 py-2 rounded-sm">
-          <div className="text-xs text-slate-400">
-            Credits <span className="ml-1.5 font-mono-num font-bold text-sm" style={{ color: accentHex }}>{profile.credits.toLocaleString()}</span>
+        <div className="flex flex-wrap items-center gap-2 sm:gap-3 bg-[#0a0c12]/90 border border-white/12 px-2.5 sm:px-4 py-1.5 sm:py-2 rounded-sm">
+          <div className="text-[11px] sm:text-xs text-slate-400">
+            CR <span className="ml-1 font-mono-num font-bold text-xs sm:text-sm" style={{ color: accentHex }}>{profile.credits.toLocaleString()}</span>
           </div>
           <span aria-hidden="true" className="text-slate-600">|</span>
           <select
@@ -117,7 +117,7 @@ export function GaragePanel({
       </div>
 
       {/* Bottom Compact Horizontal Dock — leaves central 3D car 100% visible */}
-      <div className="pointer-events-auto self-center w-full max-w-[960px] bg-[#0a0c12]/92 border border-white/12 rounded-sm p-4 animate-slide-up">
+      <div className="pointer-events-auto self-center w-full max-w-[960px] max-h-[48dvh] overflow-y-auto racing-scroll bg-[#0a0c12]/92 border border-white/12 rounded-sm p-3 sm:p-4 animate-slide-up">
         <div className="flex flex-wrap items-center justify-between gap-3 pb-3 mb-3 border-b border-white/10">
           <div className="flex items-center gap-3">
             <h2 className="font-display font-bold text-xl text-white tracking-wide">{car.name}</h2>

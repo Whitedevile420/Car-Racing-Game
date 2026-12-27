@@ -38,8 +38,8 @@ export function SettingsPanel({
   const accent = ACCENT_THEMES[settings.accentTheme] || ACCENT_THEMES.amber;
 
   return (
-    <div className="fixed inset-0 z-40 flex items-center justify-center p-4 sm:p-6 bg-[#06070a]/82">
-      <div className="w-full max-w-[820px] max-h-[88vh] bg-[#0b0e15] border border-white/14 rounded-sm flex flex-col animate-slide-up">
+    <div className="fixed inset-0 z-40 flex items-center justify-center safe-pad-screen bg-[#06070a]/82">
+      <div className="w-full max-w-[820px] max-h-[92dvh] bg-[#0b0e15] border border-white/14 rounded-sm flex flex-col animate-slide-up">
         {/* Top Branding Bar */}
         <div
           className="px-6 py-2 text-[11px] font-bold tracking-[0.26em] uppercase flex items-center justify-between border-b border-white/10"

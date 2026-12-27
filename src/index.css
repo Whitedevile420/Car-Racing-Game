@@ -12,6 +12,7 @@
   #root {
     width: 100%;
     height: 100%;
+    height: 100dvh;
     margin: 0;
     padding: 0;
     overflow: hidden;
@@ -19,6 +20,69 @@
     font-family: var(--font-sans);
     touch-action: manipulation;
     -webkit-font-smoothing: antialiased;
+    -webkit-touch-callout: none;
+    -webkit-user-select: none;
+    user-select: none;
+    overscroll-behavior: none;
+  }
+}
+
+/* Safe-area inset helpers for notches, punch-holes & gesture bars on ALL phones */
+.safe-pad-screen {
+  padding-top: max(0.75rem, env(safe-area-inset-top));
+  padding-right: max(0.75rem, env(safe-area-inset-right));
+  padding-bottom: max(0.75rem, env(safe-area-inset-bottom));
+  padding-left: max(0.75rem, env(safe-area-inset-left));
+}
+
+.safe-pad-title {
+  padding-top: max(0.75rem, env(safe-area-inset-top));
+  padding-right: max(0.85rem, env(safe-area-inset-right));
+  padding-bottom: env(safe-area-inset-bottom);
+  padding-left: max(0.85rem, env(safe-area-inset-left));
+}
+
+.safe-pad-hud {
+  padding-top: max(0.5rem, env(safe-area-inset-top));
+  padding-right: max(0.55rem, env(safe-area-inset-right));
+  padding-bottom: max(0.5rem, env(safe-area-inset-bottom));
+  padding-left: max(0.55rem, env(safe-area-inset-left));
+}
+
+.safe-bottom-bar {
+  padding-bottom: max(0.25rem, env(safe-area-inset-bottom));
+  padding-left: max(0.85rem, env(safe-area-inset-left));
+  padding-right: max(0.85rem, env(safe-area-inset-right));
+}
+
+/* Compact vertical scaling for short landscape phones (e.g. 640x360, 844x390) */
+@media (max-height: 480px) {
+  .landscape-compact-title {
+    gap: 0.5rem !important;
+  }
+  .landscape-compact-emblem {
+    max-height: 22vh !important;
+    width: auto !important;
+  }
+  .landscape-compact-hide {
+    display: none !important;
+  }
+  .landscape-compact-btn {
+    padding-top: 0.45rem !important;
+    padding-bottom: 0.45rem !important;
+  }
+  .landscape-compact-tacho-arc {
+    display: none !important;
+  }
+  .landscape-compact-tacho-card {
+    padding: 0.4rem 0.65rem !important;
+    min-width: 120px !important;
+  }
+  .landscape-compact-speed {
+    font-size: 1.85rem !important;
+  }
+  .landscape-compact-minimap {
+    display: none !important;
   }
 }
 

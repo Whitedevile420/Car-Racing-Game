@@ -239,6 +239,7 @@ export class ApexEngine {
   private onPointerMoveBound: (e: PointerEvent) => void;
   private onPointerUpBound: () => void;
   private onContextLostBound: (e: Event) => void;
+  private onWindowResizeBound: () => void;
 
   constructor(container: HTMLElement, callbacks: EngineCallbacks) {
     this.container = container;
@@ -379,9 +380,14 @@ export class ApexEngine {
       this.callbacks.onContextLost();
     };
 
+    this.onWindowResizeBound = () => this.handleResize();
+
     window.addEventListener('keydown', this.onKeyDownBound);
     window.addEventListener('keyup', this.onKeyUpBound);
     window.addEventListener('blur', this.onBlurBound);
+    window.addEventListener('resize', this.onWindowResizeBound);
+    window.addEventListener('orientationchange', this.onWindowResizeBound);
+    window.visualViewport?.addEventListener('resize', this.onWindowResizeBound);
     this.renderer.domElement.addEventListener('pointerdown', this.onPointerDownBound);
     window.addEventListener('pointermove', this.onPointerMoveBound);
     window.addEventListener('pointerup', this.onPointerUpBound);
@@ -393,11 +399,18 @@ export class ApexEngine {
 
   private handleResize() {
     if (this.disposed) return;
-    const w = Math.max(320, this.container.clientWidth || window.innerWidth);
-    const h = Math.max(240, this.container.clientHeight || window.innerHeight);
+    const vv = window.visualViewport;
+    const w = Math.max(280, Math.round(vv?.width || this.container.clientWidth || window.innerWidth));
+    const h = Math.max(240, Math.round(vv?.height || this.container.clientHeight || window.innerHeight));
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
     this.renderer.setSize(w, h);
+  }
+
+  private getPortraitFovBoost(): number {
+    const aspect = this.camera.aspect || 1;
+    if (aspect >= 1.15) return 0;
+    return Math.min(24, (1.15 - aspect) * 34);
   }
 
   private applyWeatherAtmosphere(weatherId: WeatherId) {
@@ -726,15 +739,20 @@ export class ApexEngine {
       this.clearCombatObjects();
       this.playerState = createGridCarState(this.sampledTrack, 0);
       this.syncCarRigTransform(this.playerRig, this.playerState, 0);
+      this.audio.setMusicMode('menu');
       this.audio.updateTelemetry({ active: false, rpmRatio: 0, speedKmh: 0, gear: 1, throttle: false, slipAngleDeg: 0, wetness: 0, nitroActive: false, isRain: this.currentWeatherId === 'rain' });
     } else if (mode === 'garage') {
       this.clearCombatObjects();
       this.garageOrbitAngle = 0.72;
+      this.audio.setMusicMode('menu');
       this.audio.updateTelemetry({ active: false, rpmRatio: 0, speedKmh: 0, gear: 1, throttle: false, slipAngleDeg: 0, wetness: 0, nitroActive: false, isRain: false });
     } else if (mode === 'paused' && prev === 'playing') {
       this.keysHeld.clear();
       this.touchInput = {};
+      this.audio.setMusicMode('menu');
       this.audio.updateTelemetry({ active: false, rpmRatio: 0, speedKmh: 0, gear: 1, throttle: false, slipAngleDeg: 0, wetness: 0, nitroActive: false, isRain: false });
+    } else if (mode === 'gameover') {
+      this.audio.setMusicMode('menu');
     }
   }
 
@@ -777,6 +795,8 @@ export class ApexEngine {
     this.hitstopTimer = 0;
     this.trauma = 0;
     this.cameraMode = this.settings.defaultCamera;
+    this.audio.unlock();
+    this.audio.setMusicMode(this.isBattleMode() ? 'battle' : 'race');
     this.screenMode = 'playing';
     this.snapCameraForMode();
     this.pushHudSnapshot();
@@ -790,6 +810,7 @@ export class ApexEngine {
   }
 
   public setTouchInput(patch: Partial<CarInput>) {
+    this.audio.unlock();
     this.touchInput = { ...this.touchInput, ...patch };
   }
 
@@ -917,14 +938,17 @@ export class ApexEngine {
   private updateCamera(dt: number) {
     const p = this.playerState;
     if (this.screenMode === 'title') {
-      // Dramatic low front-three-quarter hero shot framing player's supercar in right-center negative space
+      // Dramatic low front-three-quarter hero shot framing player's supercar responsively across portrait & landscape
       this.titleAngle += dt * 0.14;
-      const sway = Math.sin(this.titleAngle) * 1.1;
-      const cx = p.x + 5.6 + sway;
-      const cz = p.z - 5.9 + Math.cos(this.titleAngle * 0.8) * 0.6;
-      this.camera.position.set(cx, p.y + 1.95, cz);
-      this.camera.lookAt(p.x - 1.35, p.y + 0.82, p.z + 0.4);
-      this.camera.fov = THREE.MathUtils.damp(this.camera.fov, 48, 4, dt);
+      const aspect = this.camera.aspect || 1.77;
+      const isPortrait = aspect < 1.0;
+      const sway = Math.sin(this.titleAngle) * (isPortrait ? 0.6 : 1.1);
+      const distScale = isPortrait ? 1.18 : 1.0;
+      const cx = p.x + (isPortrait ? 4.4 : 5.6) * distScale + sway;
+      const cz = p.z - (isPortrait ? 6.2 : 5.9) * distScale + Math.cos(this.titleAngle * 0.8) * 0.6;
+      this.camera.position.set(cx, p.y + (isPortrait ? 2.15 : 1.95), cz);
+      this.camera.lookAt(p.x + (isPortrait ? 0 : -1.35), p.y + (isPortrait ? 0.5 : 0.82), p.z + 0.4);
+      this.camera.fov = THREE.MathUtils.damp(this.camera.fov, 48 + this.getPortraitFovBoost(), 4, dt);
       this.camera.updateProjectionMatrix();
       return;
     }
@@ -933,16 +957,17 @@ export class ApexEngine {
       if (!this.garageDragging) {
         this.garageOrbitAngle += dt * 0.28;
       }
-      const dist = 7.4;
+      const isPortrait = (this.camera.aspect || 1.77) < 1.0;
+      const dist = isPortrait ? 8.6 : 7.4;
       this._camTarget.set(
         p.x + Math.sin(this.garageOrbitAngle) * dist,
-        p.y + 2.25,
+        p.y + (isPortrait ? 2.45 : 2.25),
         p.z + Math.cos(this.garageOrbitAngle) * dist
       );
       this.camera.position.lerp(this._camTarget, 1 - Math.exp(-8 * dt));
-      this._currLook.set(p.x, p.y + 0.9, p.z);
+      this._currLook.set(p.x, p.y + (isPortrait ? 0.35 : 0.9), p.z);
       this.camera.lookAt(this._currLook);
-      this.camera.fov = THREE.MathUtils.damp(this.camera.fov, 46, 5, dt);
+      this.camera.fov = THREE.MathUtils.damp(this.camera.fov, 46 + this.getPortraitFovBoost(), 5, dt);
       this.camera.updateProjectionMatrix();
       return;
     }
@@ -963,8 +988,9 @@ export class ApexEngine {
       this._camLook.set(p.x, p.y + 1.0, p.z);
       this.camera.position.lerp(this._camTarget, 1 - Math.exp(-7 * dt));
     } else {
-      const dist = this.cameraMode === 'far' ? 11.4 : 8.1;
-      const height = this.cameraMode === 'far' ? 4.35 : 3.05;
+      const isPortrait = (this.camera.aspect || 1.77) < 1.0;
+      const dist = (this.cameraMode === 'far' ? 11.4 : 8.1) + (isPortrait ? 2.0 : 0);
+      const height = (this.cameraMode === 'far' ? 4.35 : 3.05) + (isPortrait ? 0.75 : 0);
       const driftSwing = p.steerVisual * 0.85;
       this._camTarget.set(
         p.x - fx * dist + rx * driftSwing,
@@ -985,11 +1011,12 @@ export class ApexEngine {
     const sy = shake * (Math.random() - 0.5) * 0.45;
     this.camera.lookAt(this._currLook.x + sx, this._currLook.y + sy, this._currLook.z);
 
-    // Subtle speed + nitro FOV punch
+    // Subtle speed + nitro FOV punch + portrait aspect auto-fit
     const targetFov =
-      this.cameraMode === 'hood'
+      (this.cameraMode === 'hood'
         ? 72
-        : 60 + Math.min(18, p.speedKmh * 0.052) + (p.nitroActive ? 8 : 0);
+        : 60 + Math.min(18, p.speedKmh * 0.052) + (p.nitroActive ? 8 : 0)) +
+      this.getPortraitFovBoost() * 0.72;
     this.camera.fov = THREE.MathUtils.damp(this.camera.fov, targetFov, 6, dt);
     this.camera.updateProjectionMatrix();
 
@@ -1820,6 +1847,9 @@ export class ApexEngine {
     window.removeEventListener('keydown', this.onKeyDownBound);
     window.removeEventListener('keyup', this.onKeyUpBound);
     window.removeEventListener('blur', this.onBlurBound);
+    window.removeEventListener('resize', this.onWindowResizeBound);
+    window.removeEventListener('orientationchange', this.onWindowResizeBound);
+    window.visualViewport?.removeEventListener('resize', this.onWindowResizeBound);
     this.renderer.domElement.removeEventListener('pointerdown', this.onPointerDownBound);
     window.removeEventListener('pointermove', this.onPointerMoveBound);
     window.removeEventListener('pointerup', this.onPointerUpBound);
