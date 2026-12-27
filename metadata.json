@@ -1,0 +1,6 @@
+{
+  "name": "Apex Vortex",
+  "description": "Cinematic 3D car racing game featuring dynamic weather physics, car customization, career mode, procedural engine audio, live WebSocket multiplayer matchmaking, global leaderboards, tournaments, and cross-device cloud saves.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

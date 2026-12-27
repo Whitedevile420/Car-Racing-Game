@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <rect width="512" height="512" rx="96" fill="#08090c"/>
+  <rect x="24" y="24" width="464" height="464" rx="80" fill="none" stroke="#f59e0b" stroke-width="14" stroke-opacity="0.35"/>
+  <!-- Motorsport chevrons -->
+  <polygon points="108,332 184,116 254,116 178,332" fill="#f59e0b"/>
+  <polygon points="270,332 346,116 404,116 328,332" fill="#ef4444"/>
+  <!-- Sharp accent bar -->
+  <rect x="108" y="352" width="296" height="16" fill="#f59e0b"/>
+  <text x="256" y="424" text-anchor="middle" fill="#f8fafc" font-family="system-ui, -apple-system, sans-serif" font-weight="900" font-size="56" letter-spacing="12">DK</text>
+</svg>
