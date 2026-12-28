@@ -18,6 +18,8 @@ export type I18nKey =
   | 'armor_plating'
   | 'weapon_core'
   | 'rocket_rack'
+  | 'ecu_tune'
+  | 'nitro_core'
   | 'upgrade_btn'
   | 'maxed'
   | 'buy_car'
@@ -29,6 +31,9 @@ export type I18nKey =
   | 'sfx_vol'
   | 'tilt_steering'
   | 'tilt_hint'
+  | 'touch_drag_drive'
+  | 'touch_drag_hint'
+  | 'touch_drag_hud_hint'
   | 'language'
   | 'server_url'
   | 'server_url_hint'
@@ -63,11 +68,13 @@ const EN: Record<I18nKey, string> = {
   showroom: 'Showroom',
   paint_aero: 'Paint & Aero',
   performance: 'Performance',
-  engine_upgrades: 'Racing Tuning',
+  engine_upgrades: 'Turbo Engine & Advanced Tuning',
   combat_upgrades: 'Combat & Armor',
   armor_plating: 'Armored Plating',
   weapon_core: 'Weapon Core',
   rocket_rack: 'Rocket Rack',
+  ecu_tune: 'ECU Tune',
+  nitro_core: 'Nitro Core',
   upgrade_btn: 'Upgrade',
   maxed: 'MAX',
   buy_car: 'Buy',
@@ -79,6 +86,9 @@ const EN: Record<I18nKey, string> = {
   sfx_vol: 'Engine & SFX',
   tilt_steering: 'Tilt / Gyro Steering',
   tilt_hint: 'Steer by tilting your phone left or right',
+  touch_drag_drive: 'Touch Drag Drive (Buttons + Touch)',
+  touch_drag_hint: 'Drag anywhere on screen to control speed, left & right alongside buttons',
+  touch_drag_hud_hint: 'Drag screen: Speed · Left · Right',
   language: 'Language',
   server_url: 'Live Server URL (APK)',
   server_url_hint: 'Set hosted server URL for online multiplayer & cloud save in APK',
@@ -114,11 +124,13 @@ const HI: Record<I18nKey, string> = {
   showroom: 'Gaadiyan',
   paint_aero: 'Look & Mods',
   performance: 'Upgrades',
-  engine_upgrades: 'Speed & Grip',
+  engine_upgrades: 'Turbo Engine & Advance Upgrades',
   combat_upgrades: 'Hathiyar & Armor',
   armor_plating: 'Armor Plating',
   weapon_core: 'Gun Power',
   rocket_rack: 'Rocket Rack',
+  ecu_tune: 'ECU Tune',
+  nitro_core: 'Nitro Core',
   upgrade_btn: 'Lagao',
   maxed: 'FULL',
   buy_car: 'Khareedo',
@@ -130,6 +142,9 @@ const HI: Record<I18nKey, string> = {
   sfx_vol: 'Engine & SFX',
   tilt_steering: 'Tilt / Gyro Steering',
   tilt_hint: 'Phone ko mod kar gaadi chalao',
+  touch_drag_drive: 'Touch Drag Control (Button + Touch)',
+  touch_drag_hint: 'Screen par finger drag karke speed, left aur right control karo (buttons bhi chalenge)',
+  touch_drag_hud_hint: 'Screen drag: Speed · Left · Right',
   language: 'Bhasha',
   server_url: 'Live Server URL (APK)',
   server_url_hint: 'APK me online khelne ke liye hosted server link daalo',

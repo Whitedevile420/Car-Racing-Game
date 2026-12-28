@@ -1,6 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { TRACK_BY_ID, WEATHER_BY_ID, CAR_BY_ID } from './catalog';
+import {
+  TRACK_BY_ID,
+  WEATHER_BY_ID,
+  CAR_BY_ID,
+  createDefaultUpgrades,
+  getEffectiveCarStats,
+} from './catalog';
 import {
   ARENA_HALF_SIZE,
   buildSampledTrack,
@@ -132,4 +138,29 @@ test('arena obstacles clamp perimeter bounds and push cars out of cover pillars'
   const impact = resolveArenaObstacles(car, 1.7, ARENA_HALF_SIZE - 2.0);
   assert.ok(impact > 0, 'pillar collision should report impact intensity');
   assert.ok(Math.abs(car.z - -26) >= 4.5 + 1.69, 'car should be pushed clear of pillar');
+});
+
+test('Stage 5 turbo engine, ECU, and nitro core upgrades spool PSI and boost speed', () => {
+  const track = buildSampledTrack(TRACK_BY_ID.solaris.controlPoints, TRACK_BY_ID.solaris.roadWidth, 120);
+  const stockStats = getEffectiveCarStats('valkyrie', createDefaultUpgrades());
+  const hyperStats = getEffectiveCarStats('valkyrie', {
+    ...createDefaultUpgrades(),
+    engine: 5,
+    turbo: 5,
+    ecu: 5,
+    nitroCore: 5,
+  });
+
+  assert.ok(hyperStats.topSpeed > stockStats.topSpeed + 120, 'Stage 5 should add huge top speed');
+  assert.ok(hyperStats.turboPsiMax > stockStats.turboPsiMax + 20, 'Stage 5 turbo should raise max PSI');
+  assert.ok(hyperStats.nitroTopSpeedMult > stockStats.nitroTopSpeedMult + 0.25, 'Nitro core should raise boost speed cap');
+
+  const stockCar = createGridCarState(track, 0);
+  const hyperCar = createGridCarState(track, 0);
+  for (let i = 0; i < 120; i++) {
+    stepCarPhysics(stockCar, { throttle: 1, brake: 0, steer: 0, handbrake: false, nitro: true }, stockStats, WEATHER_BY_ID.clear, track, 0.016, i * 16, 3);
+    stepCarPhysics(hyperCar, { throttle: 1, brake: 0, steer: 0, handbrake: false, nitro: true }, hyperStats, WEATHER_BY_ID.clear, track, 0.016, i * 16, 3);
+  }
+  assert.ok((hyperCar.turboPsi ?? 0) > (stockCar.turboPsi ?? 0) + 10, 'upgraded car should build much higher live turbo PSI');
+  assert.ok(hyperCar.speedKmh > stockCar.speedKmh + 50, 'upgraded turbo car should accelerate noticeably faster');
 });

@@ -49,6 +49,7 @@ export function createDefaultSettings(): GameSettings {
     raceAiSkill: 0.86,
     plateText: 'DK-01',
     autoAccelerate: false,
+    touchDragDrive: true,
     tiltSteering: false,
     serverUrl: '',
     language: 'en',
@@ -199,7 +200,8 @@ export const RIDE_HEIGHT_OPTIONS: Array<{ id: RideHeight; label: string; dropY: 
   { id: 'slammed', label: 'Slammed', dropY: -0.095 },
 ];
 
-export const UPGRADE_COSTS = [0, 2800, 6200, 11500];
+export const MAX_UPGRADE_LEVEL = 5;
+export const UPGRADE_COSTS = [0, 2800, 6200, 11500, 19000, 29000];
 
 export const WEATHERS: WeatherSpec[] = [
   {
@@ -580,7 +582,7 @@ export function createDefaultCustomization(color = '#d97706', accentColor = '#fe
 }
 
 export function createDefaultUpgrades(): UpgradeLevels {
-  return { engine: 0, turbo: 0, tires: 0, brakes: 0, armor: 0, weapons: 0, rockets: 0 };
+  return { engine: 0, turbo: 0, tires: 0, brakes: 0, ecu: 0, nitroCore: 0, armor: 0, weapons: 0, rockets: 0 };
 }
 
 export function generateSaveCode(): string {
@@ -664,12 +666,23 @@ export function normalizeProfile(raw: Partial<PlayerProfile> | null | undefined,
 
 export function getEffectiveCarStats(carId: CarId, upgrades: UpgradeLevels) {
   const base = CAR_BY_ID[carId].stats;
+  const engine = Math.max(0, Math.min(MAX_UPGRADE_LEVEL, upgrades.engine ?? 0));
+  const turbo = Math.max(0, Math.min(MAX_UPGRADE_LEVEL, upgrades.turbo ?? 0));
+  const tires = Math.max(0, Math.min(MAX_UPGRADE_LEVEL, upgrades.tires ?? 0));
+  const brakes = Math.max(0, Math.min(MAX_UPGRADE_LEVEL, upgrades.brakes ?? 0));
+  const ecu = Math.max(0, Math.min(MAX_UPGRADE_LEVEL, upgrades.ecu ?? 0));
+  const nitroCore = Math.max(0, Math.min(MAX_UPGRADE_LEVEL, upgrades.nitroCore ?? 0));
   return {
-    topSpeed: base.topSpeed + upgrades.engine * 10 + upgrades.turbo * 5,
-    accel: base.accel + upgrades.engine * 1.4 + upgrades.turbo * 1.8,
-    handling: base.handling + upgrades.tires * 0.055,
-    braking: base.braking + upgrades.brakes * 0.1,
-    grip: base.grip + upgrades.tires * 0.07,
+    topSpeed: base.topSpeed + engine * 14 + turbo * 12 + ecu * 9,
+    accel: base.accel + engine * 1.8 + turbo * 2.6 + ecu * 1.2,
+    handling: base.handling + tires * 0.055 + ecu * 0.04,
+    braking: base.braking + brakes * 0.1 + ecu * 0.04,
+    grip: base.grip + tires * 0.07 + ecu * 0.03,
     driftFactor: base.driftFactor,
+    turboPsiMax: 12 + turbo * 4 + engine * 1.2,
+    nitroPower: 16.5 + nitroCore * 3.4 + turbo * 1.5,
+    nitroDrainMult: Math.max(0.55, 1 - nitroCore * 0.08),
+    nitroRegenMult: 1 + nitroCore * 0.16,
+    nitroTopSpeedMult: 1.2 + nitroCore * 0.045 + turbo * 0.025,
   };
 }

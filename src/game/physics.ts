@@ -32,6 +32,7 @@ export interface CarPhysicsState {
   gear: number; // -1, 1..7
   nitro: number; // 0..100
   nitroActive: boolean;
+  turboPsi?: number; // live turbo boost pressure (PSI)
   braking: boolean;
   drifting: boolean;
   slipAngleDeg: number;
@@ -224,6 +225,7 @@ export function createGridCarState(
     gear: 1,
     nitro: 100,
     nitroActive: false,
+    turboPsi: 0,
     braking: false,
     drifting: false,
     slipAngleDeg: 0,
@@ -288,25 +290,41 @@ export function stepCarPhysics(
   let vFwd = state.vx * fwdX + state.vz * fwdZ;
   let vLat = state.vx * rightX + state.vz * rightZ;
 
-  // Nitro
+  // Turbo boost spool & Nitro core multipliers
+  const turboMax = stats.turboPsiMax ?? 12;
+  const nitroPower = stats.nitroPower ?? 16.5;
+  const nitroDrainMult = stats.nitroDrainMult ?? 1.0;
+  const nitroRegenMult = stats.nitroRegenMult ?? 1.0;
+  const nitroTopMult = stats.nitroTopSpeedMult ?? 1.2;
+
   const canNitro = input.nitro && state.nitro > 2 && input.throttle > 0.1 && vFwd > 6;
   state.nitroActive = canNitro;
   if (canNitro) {
-    state.nitro = Math.max(0, state.nitro - 28 * dt);
+    state.nitro = Math.max(0, state.nitro - 28 * nitroDrainMult * dt);
   } else {
-    state.nitro = Math.min(100, state.nitro + (state.drifting ? 16 : 6.2) * dt);
+    state.nitro = Math.min(100, state.nitro + (state.drifting ? 16 : 6.5) * nitroRegenMult * dt);
   }
 
-  const maxSpeedMs = (stats.topSpeed / 3.6) * (canNitro ? 1.18 : 1.0);
+  const targetPsi =
+    input.throttle > 0.12 && vFwd > 3
+      ? turboMax * Math.min(1, 0.25 + state.rpmRatio * 0.72 + (canNitro ? 0.35 : 0))
+      : 0;
+  const curPsi = state.turboPsi ?? 0;
+  const spoolRate = targetPsi > curPsi ? 4.8 : 7.5;
+  state.turboPsi = curPsi + (targetPsi - curPsi) * (1 - Math.exp(-spoolRate * dt));
+  const turboRatio = turboMax > 0 ? Math.min(1, state.turboPsi / turboMax) : 0;
+  const turboSurge = turboRatio * (turboMax * 0.18);
+
+  const maxSpeedMs = (stats.topSpeed / 3.6) * (canNitro ? nitroTopMult : 1.0 + turboRatio * 0.04);
   const halfRoad = track.roadWidth * 0.5;
   const offTrack = Math.abs(state.lateralOffset) > halfRoad + 0.6;
   state.offTrack = offTrack;
   const surfaceGrip = offTrack ? 0.68 : 1.0;
   const surfaceDrag = offTrack ? 2.4 : 1.0;
 
-  // Longitudinal forces
-  const nitroBoost = canNitro ? 14.5 : 0;
-  const engineAccel = stats.accel * (1 - Math.max(0, vFwd) / (maxSpeedMs * 1.18)) + nitroBoost;
+  // Longitudinal forces (base engine + turbo spool surge + nitro boost)
+  const nitroBoost = canNitro ? nitroPower : 0;
+  const engineAccel = stats.accel * (1 - Math.max(0, vFwd) / (maxSpeedMs * 1.18)) + turboSurge + nitroBoost;
   if (input.throttle > 0.01) {
     vFwd += input.throttle * engineAccel * Math.max(0.76, weather.gripMultiplier * 0.95) * dt;
   }

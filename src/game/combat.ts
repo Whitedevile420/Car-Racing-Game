@@ -65,9 +65,9 @@ export interface CombatUpgradeEffects {
 }
 
 export function getCombatUpgradesEffect(upgrades?: Partial<UpgradeLevels>): CombatUpgradeEffects {
-  const armor = Math.max(0, Math.min(3, Math.floor(upgrades?.armor ?? 0)));
-  const weapons = Math.max(0, Math.min(3, Math.floor(upgrades?.weapons ?? 0)));
-  const rockets = Math.max(0, Math.min(3, Math.floor(upgrades?.rockets ?? 0)));
+  const armor = Math.max(0, Math.min(5, Math.floor(upgrades?.armor ?? 0)));
+  const weapons = Math.max(0, Math.min(5, Math.floor(upgrades?.weapons ?? 0)));
+  const rockets = Math.max(0, Math.min(5, Math.floor(upgrades?.rockets ?? 0)));
   return {
     maxHp: BATTLE_MAX_HP + armor * 25,
     maxShield: BATTLE_MAX_SHIELD + armor * 15,

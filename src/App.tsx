@@ -7,6 +7,7 @@ import {
   BRAND_NAME,
   CAR_BY_ID,
   CONTENT_UPDATES,
+  MAX_UPGRADE_LEVEL,
   TRACKS,
   UPGRADE_COSTS,
   WEATHERS,
@@ -23,6 +24,7 @@ import {
   submitLeaderboardEntry,
 } from './game/api';
 import { t } from './game/i18n';
+import type { CarInput } from './game/physics';
 import type {
   CarCustomization,
   CarId,
@@ -61,6 +63,8 @@ const INITIAL_HUD: HudSnapshot = {
   gear: 1,
   nitro: 100,
   nitroActive: false,
+  turboPsi: 0,
+  turboPsiMax: 12,
   position: 1,
   totalRacers: 6,
   lap: 1,
@@ -503,8 +507,8 @@ export default function App() {
   };
 
   const handleUpgrade = (carId: CarId, part: keyof UpgradeLevels) => {
-    const currentLvl = profile.upgrades[carId][part];
-    if (currentLvl >= 3) return;
+    const currentLvl = profile.upgrades[carId][part] ?? 0;
+    if (currentLvl >= MAX_UPGRADE_LEVEL) return;
     const cost = UPGRADE_COSTS[currentLvl + 1];
     if (profile.credits < cost) return;
     engineRef.current?.audio.playUiTick();
@@ -572,6 +576,10 @@ export default function App() {
       setSyncStatus(res.error || 'Save code not found.');
     }
   };
+
+  const handleTouchDragInput = useCallback((patch: Partial<CarInput> | null) => {
+    engineRef.current?.setTouchDragInput(patch);
+  }, []);
 
   const activeCarColor = profile.customizations[profile.selectedCar].color;
   const accent = ACCENT_THEMES[profile.settings.accentTheme] || ACCENT_THEMES.amber;
@@ -845,6 +853,8 @@ export default function App() {
           outlinePoints={outlinePoints}
           muted={profile.muted}
           isTouchDevice={showTouchControls}
+          touchDragEnabled={profile.settings.touchDragDrive ?? true}
+          language={lang}
           brandName={BRAND_NAME}
           speedUnit={profile.settings.speedUnit}
           showMinimap={profile.settings.showMinimap}
@@ -855,6 +865,7 @@ export default function App() {
           onPause={() => setScreen('paused')}
           onRestart={() => startRaceWithConfig(lastConfig)}
           onTouchInput={(patch) => engineRef.current?.setTouchInput(patch)}
+          onTouchDragInput={handleTouchDragInput}
           onTouchCombat={(patch) => engineRef.current?.setTouchCombatInput(patch)}
         />
       )}

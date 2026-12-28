@@ -303,6 +303,26 @@ export function SettingsPanel({
                 </button>
               </div>
 
+              {/* Touch Drag Drive (Speed + Left/Right alongside buttons) */}
+              <div className="p-4 border border-white/10 bg-white/[0.02] rounded-sm flex items-center justify-between gap-4 md:col-span-2">
+                <div>
+                  <div className="text-xs font-semibold text-slate-200">{t(lang, 'touch_drag_drive')}</div>
+                  <div className="text-[11px] text-slate-400">{t(lang, 'touch_drag_hint')}</div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => onUpdateSettings({ touchDragDrive: !settings.touchDragDrive })}
+                  className="px-4 py-1.5 text-xs font-bold rounded-sm cursor-pointer shrink-0"
+                  style={
+                    settings.touchDragDrive
+                      ? { backgroundColor: accent.primary, color: '#090b10' }
+                      : { backgroundColor: 'rgba(255,255,255,0.1)', color: '#cbd5e1' }
+                  }
+                >
+                  {settings.touchDragDrive ? 'On' : 'Off'}
+                </button>
+              </div>
+
               {/* Language Toggle: English / Hinglish */}
               <div className="p-4 border border-white/10 bg-white/[0.02] rounded-sm flex items-center justify-between gap-4 md:col-span-2">
                 <div>

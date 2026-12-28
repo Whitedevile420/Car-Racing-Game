@@ -6,6 +6,7 @@ import {
   CARS,
   FINISH_OPTIONS,
   LIVERY_OPTIONS,
+  MAX_UPGRADE_LEVEL,
   PAINT_SWATCHES,
   PLATE_STYLE_OPTIONS,
   RIDE_HEIGHT_OPTIONS,
@@ -15,6 +16,7 @@ import {
   UNDERGLOW_OPTIONS,
   UPGRADE_COSTS,
   WEATHERS,
+  getEffectiveCarStats,
 } from '../game/catalog';
 import { getCombatUpgradesEffect } from '../game/combat';
 import { t } from '../game/i18n';
@@ -58,6 +60,8 @@ export function GaragePanel({
   const upgrades = profile.upgrades[car.id];
   const lang = profile.settings.language;
   const combatFx = getCombatUpgradesEffect(upgrades);
+  const effectiveStats = getEffectiveCarStats(car.id, upgrades);
+  const peakBoostSpeed = Math.round(effectiveStats.topSpeed * effectiveStats.nitroTopSpeedMult);
 
   return (
     <div className="fixed inset-0 z-30 pointer-events-none flex flex-col justify-between safe-pad-screen overflow-hidden">
@@ -423,8 +427,84 @@ export function GaragePanel({
         )}
 
         {tab === 'tune' && (
-          <div className="space-y-3 max-h-[320px] overflow-y-auto racing-scroll pr-1">
-            {/* Combat & Armor upgrades */}
+          <div className="space-y-3 max-h-[340px] overflow-y-auto racing-scroll pr-1">
+            {/* Turbo Engine & Advanced Tuning (Lv 0..5 Pro/Hyper) */}
+            <div>
+              <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
+                <span className="text-[11px] font-bold tracking-[0.18em] uppercase text-amber-400">
+                  {t(lang, 'engine_upgrades')}
+                </span>
+                <span className="text-[11px] font-mono-num text-cyan-300 font-semibold">
+                  {effectiveStats.topSpeed} KM/H · BOOST {peakBoostSpeed} · {Math.round(effectiveStats.turboPsiMax)} PSI · ACCEL {effectiveStats.accel.toFixed(1)}
+                </span>
+              </div>
+              <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-2">
+                {([
+                  { key: 'engine', label: 'Engine Block', effect: '+14 km/h · +1.8 accel' },
+                  { key: 'turbo', label: 'Twin Turbo', effect: '+12 km/h · +4 PSI · +2.6 acc' },
+                  { key: 'ecu', label: t(lang, 'ecu_tune'), effect: '+9 km/h · +4% turn & grip' },
+                  { key: 'nitroCore', label: t(lang, 'nitro_core'), effect: '+16% regen · +4.5% boost' },
+                  { key: 'tires', label: 'Compound Tires', effect: '+7% lateral grip' },
+                  { key: 'brakes', label: 'Carbon Brakes', effect: '+10% stop force' },
+                ] as const).map((part) => {
+                  const lvl = upgrades[part.key] ?? 0;
+                  const isMax = lvl >= MAX_UPGRADE_LEVEL;
+                  const cost = isMax ? 0 : UPGRADE_COSTS[lvl + 1];
+                  const canAfford = profile.credits >= cost;
+                  const isProStage = lvl >= 3 && !isMax;
+                  return (
+                    <div
+                      key={part.key}
+                      className={`p-2 rounded-sm border ${
+                        lvl >= 4
+                          ? 'bg-cyan-500/[0.08] border-cyan-400/45'
+                          : 'bg-white/[0.03] border-white/10'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-1">
+                        <div className="text-[11px] font-semibold text-white truncate">{part.label}</div>
+                        <span className={`text-[10px] font-mono-num shrink-0 ${lvl >= 4 ? 'text-cyan-300 font-bold' : 'text-amber-300'}`}>
+                          Lv {lvl}/{MAX_UPGRADE_LEVEL}
+                        </span>
+                      </div>
+                      <div className="text-[9.5px] text-slate-400 mt-0.5 leading-snug">{part.effect}</div>
+                      <div className="flex gap-0.5 my-2">
+                        {[1, 2, 3, 4, 5].map((step) => (
+                          <div
+                            key={step}
+                            className={`h-1.5 flex-1 ${
+                              step <= lvl
+                                ? step >= 4
+                                  ? 'bg-cyan-400'
+                                  : 'bg-amber-400'
+                                : 'bg-white/12'
+                            }`}
+                          />
+                        ))}
+                      </div>
+                      <button
+                        type="button"
+                        disabled={isMax || !canAfford || !isOwned}
+                        onClick={() => onUpgrade(car.id, part.key)}
+                        className={`w-full py-1 text-[10.5px] font-bold rounded-sm transition-colors ${
+                          isMax
+                            ? 'bg-emerald-500/20 text-emerald-300 cursor-default'
+                            : !isOwned || !canAfford
+                            ? 'bg-white/5 text-slate-500 cursor-not-allowed'
+                            : isProStage
+                            ? 'bg-cyan-400 hover:bg-cyan-300 text-black cursor-pointer'
+                            : 'bg-amber-500 hover:bg-amber-400 text-black cursor-pointer'
+                        }`}
+                      >
+                        {isMax ? t(lang, 'maxed') : `${isProStage ? 'PRO ' : ''}${cost.toLocaleString()}`}
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Combat & Armor upgrades (Lv 0..5) */}
             <div>
               <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
                 <span className="text-[11px] font-bold tracking-[0.18em] uppercase text-red-400">
@@ -434,28 +514,34 @@ export function GaragePanel({
                   HP {combatFx.maxHp} · SHD {combatFx.maxShield} · GUN {combatFx.gunDamage} · RKT {combatFx.rocketDamage} ({combatFx.maxRockets})
                 </span>
               </div>
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                 {([
                   { key: 'armor', label: t(lang, 'armor_plating'), effect: '+25 HP · +15 Shield · +18% Ram' },
                   { key: 'weapons', label: t(lang, 'weapon_core'), effect: '+22% Gun DMG · Faster fire' },
                   { key: 'rockets', label: t(lang, 'rocket_rack'), effect: '+2 Rockets · +16% Blast DMG' },
                 ] as const).map((part) => {
                   const lvl = upgrades[part.key] ?? 0;
-                  const isMax = lvl >= 3;
+                  const isMax = lvl >= MAX_UPGRADE_LEVEL;
                   const cost = isMax ? 0 : UPGRADE_COSTS[lvl + 1];
                   const canAfford = profile.credits >= cost;
                   return (
-                    <div key={part.key} className="p-2.5 bg-red-500/[0.06] border border-red-500/30 rounded-sm">
+                    <div key={part.key} className="p-2 bg-red-500/[0.06] border border-red-500/30 rounded-sm">
                       <div className="flex items-center justify-between gap-2">
                         <div className="text-xs font-bold text-white">{part.label}</div>
-                        <span className="text-[10px] font-mono-num text-red-300">Lv {lvl}/3</span>
+                        <span className="text-[10px] font-mono-num text-red-300">Lv {lvl}/{MAX_UPGRADE_LEVEL}</span>
                       </div>
                       <div className="text-[10px] text-slate-300 mt-0.5">{part.effect}</div>
-                      <div className="flex gap-1 my-2">
-                        {[1, 2, 3].map((step) => (
+                      <div className="flex gap-0.5 my-2">
+                        {[1, 2, 3, 4, 5].map((step) => (
                           <div
                             key={step}
-                            className={`h-1.5 flex-1 ${step <= lvl ? 'bg-red-400' : 'bg-white/12'}`}
+                            className={`h-1.5 flex-1 ${
+                              step <= lvl
+                                ? step >= 4
+                                  ? 'bg-amber-400'
+                                  : 'bg-red-400'
+                                : 'bg-white/12'
+                            }`}
                           />
                         ))}
                       </div>
@@ -463,63 +549,12 @@ export function GaragePanel({
                         type="button"
                         disabled={isMax || !canAfford || !isOwned}
                         onClick={() => onUpgrade(car.id, part.key)}
-                        className={`w-full py-1 text-[11px] font-bold rounded-sm transition-colors ${
+                        className={`w-full py-1 text-[10.5px] font-bold rounded-sm transition-colors ${
                           isMax
                             ? 'bg-emerald-500/20 text-emerald-300 cursor-default'
                             : !isOwned || !canAfford
                             ? 'bg-white/5 text-slate-500 cursor-not-allowed'
                             : 'bg-red-600 hover:bg-red-500 text-white cursor-pointer'
-                        }`}
-                      >
-                        {isMax ? t(lang, 'maxed') : `${t(lang, 'upgrade_btn')} ${cost.toLocaleString()}`}
-                      </button>
-                    </div>
-                  );
-                })}
-              </div>
-            </div>
-
-            {/* Racing Performance upgrades */}
-            <div>
-              <div className="text-[11px] font-bold tracking-[0.18em] uppercase text-amber-400 mb-2">
-                {t(lang, 'engine_upgrades')}
-              </div>
-              <div className="grid grid-cols-2 md:grid-cols-4 gap-2.5">
-                {([
-                  { key: 'engine', label: 'Engine Block', effect: '+10 km/h · +1.4 accel' },
-                  { key: 'turbo', label: 'Twin Turbo', effect: '+5 km/h · +1.8 accel' },
-                  { key: 'tires', label: 'Compound Tires', effect: '+7% lateral grip' },
-                  { key: 'brakes', label: 'Carbon Brakes', effect: '+10% stop force' },
-                ] as const).map((part) => {
-                  const lvl = upgrades[part.key] ?? 0;
-                  const isMax = lvl >= 3;
-                  const cost = isMax ? 0 : UPGRADE_COSTS[lvl + 1];
-                  const canAfford = profile.credits >= cost;
-                  return (
-                    <div key={part.key} className="p-2.5 bg-white/[0.03] border border-white/10 rounded-sm">
-                      <div className="flex items-center justify-between gap-1">
-                        <div className="text-xs font-semibold text-white truncate">{part.label}</div>
-                        <span className="text-[10px] font-mono-num text-amber-300">Lv {lvl}/3</span>
-                      </div>
-                      <div className="text-[10px] text-slate-400 mt-0.5">{part.effect}</div>
-                      <div className="flex gap-1 my-2">
-                        {[1, 2, 3].map((step) => (
-                          <div
-                            key={step}
-                            className={`h-1.5 flex-1 ${step <= lvl ? 'bg-amber-400' : 'bg-white/12'}`}
-                          />
-                        ))}
-                      </div>
-                      <button
-                        type="button"
-                        disabled={isMax || !canAfford || !isOwned}
-                        onClick={() => onUpgrade(car.id, part.key)}
-                        className={`w-full py-1 text-[11px] font-semibold rounded-sm transition-colors ${
-                          isMax
-                            ? 'bg-emerald-500/20 text-emerald-300 cursor-default'
-                            : !isOwned || !canAfford
-                            ? 'bg-white/5 text-slate-500 cursor-not-allowed'
-                            : 'bg-amber-500 hover:bg-amber-400 text-black cursor-pointer'
                         }`}
                       >
                         {isMax ? t(lang, 'maxed') : `${t(lang, 'upgrade_btn')} ${cost.toLocaleString()}`}

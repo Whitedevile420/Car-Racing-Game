@@ -1,14 +1,32 @@
-import { useMemo } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import type { PointerEvent as ReactPointerEvent } from 'react';
 import { Camera, Crosshair, Flame, Pause, RotateCcw, Shield, Skull, Volume2, VolumeX, Zap } from 'lucide-react';
 import type { CarInput } from '../game/physics';
-import type { HudSnapshot, SpeedUnit } from '../game/types';
+import { computeTouchDragInput } from '../game/touchDrive';
+import { t } from '../game/i18n';
+import type { HudSnapshot, LanguageId, SpeedUnit } from '../game/types';
 import { formatLapTime } from '../game/api';
+
+interface TouchDragState {
+  startX: number;
+  startY: number;
+  knobX: number;
+  knobY: number;
+  steer: number;
+  throttle: number;
+  brake: number;
+}
+
+const TOUCH_DRAG_MAX_RADIUS = 56;
+const TOUCH_DRAG_DEADZONE = 8;
 
 interface RacingHudProps {
   hud: HudSnapshot;
   outlinePoints: Array<{ x: number; z: number }>;
   muted: boolean;
   isTouchDevice: boolean;
+  touchDragEnabled: boolean;
+  language: LanguageId;
   brandName: string;
   speedUnit: SpeedUnit;
   showMinimap: boolean;
@@ -19,6 +37,7 @@ interface RacingHudProps {
   onPause: () => void;
   onRestart: () => void;
   onTouchInput: (patch: Partial<CarInput>) => void;
+  onTouchDragInput: (patch: Partial<CarInput> | null) => void;
   onTouchCombat: (patch: Partial<{ fire: boolean; rocket: boolean; ram: boolean }>) => void;
 }
 
@@ -27,6 +46,8 @@ export function RacingHud({
   outlinePoints,
   muted,
   isTouchDevice,
+  touchDragEnabled,
+  language,
   brandName,
   speedUnit,
   showMinimap,
@@ -37,8 +58,89 @@ export function RacingHud({
   onPause,
   onRestart,
   onTouchInput,
+  onTouchDragInput,
   onTouchCombat,
 }: RacingHudProps) {
+  const dragPointerIdRef = useRef<number | null>(null);
+  const dragOriginRef = useRef<{ x: number; y: number } | null>(null);
+  const [dragState, setDragState] = useState<TouchDragState | null>(null);
+
+  useEffect(() => {
+    if (!isTouchDevice || !touchDragEnabled) {
+      dragPointerIdRef.current = null;
+      dragOriginRef.current = null;
+      setDragState(null);
+      onTouchDragInput(null);
+    }
+    return () => {
+      onTouchDragInput(null);
+    };
+  }, [isTouchDevice, touchDragEnabled, onTouchDragInput]);
+
+  const handleDragStart = (e: ReactPointerEvent<HTMLDivElement>) => {
+    if (!isTouchDevice || !touchDragEnabled) return;
+    if (e.button !== 0 && e.pointerType === 'mouse') return;
+    if (dragPointerIdRef.current !== null) return;
+    e.preventDefault();
+    dragPointerIdRef.current = e.pointerId;
+    dragOriginRef.current = { x: e.clientX, y: e.clientY };
+    try {
+      e.currentTarget.setPointerCapture(e.pointerId);
+    } catch {
+      // ignore if capture unavailable
+    }
+    setDragState({
+      startX: e.clientX,
+      startY: e.clientY,
+      knobX: 0,
+      knobY: 0,
+      steer: 0,
+      throttle: 0,
+      brake: 0,
+    });
+    onTouchDragInput({ steer: 0, throttle: 0, brake: 0 });
+  };
+
+  const handleDragMove = (e: ReactPointerEvent<HTMLDivElement>) => {
+    if (dragPointerIdRef.current !== e.pointerId || !dragOriginRef.current) return;
+    e.preventDefault();
+    const res = computeTouchDragInput(
+      dragOriginRef.current.x,
+      dragOriginRef.current.y,
+      e.clientX,
+      e.clientY,
+      { deadzonePx: TOUCH_DRAG_DEADZONE, maxRadiusPx: TOUCH_DRAG_MAX_RADIUS }
+    );
+    setDragState({
+      startX: dragOriginRef.current.x,
+      startY: dragOriginRef.current.y,
+      knobX: res.knobX,
+      knobY: res.knobY,
+      steer: res.steer,
+      throttle: res.throttle,
+      brake: res.brake,
+    });
+    onTouchDragInput({
+      steer: res.steer,
+      throttle: res.throttle,
+      brake: res.brake,
+    });
+  };
+
+  const handleDragEnd = (e: ReactPointerEvent<HTMLDivElement>) => {
+    if (dragPointerIdRef.current !== e.pointerId) return;
+    dragPointerIdRef.current = null;
+    dragOriginRef.current = null;
+    try {
+      if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+        e.currentTarget.releasePointerCapture(e.pointerId);
+      }
+    } catch {
+      // ignore
+    }
+    setDragState(null);
+    onTouchDragInput(null);
+  };
   const mapTransform = useMemo(() => {
     if (outlinePoints.length === 0) return null;
     let minX = Infinity;
@@ -71,17 +173,74 @@ export function RacingHud({
   const rpmColor = rpmClamped > 0.86 ? '#ef4444' : rpmClamped > 0.68 ? accentHex : '#f8fafc';
   const displaySpeed = speedUnit === 'MPH' ? Math.round(hud.speedKmh * 0.621371) : hud.speedKmh;
 
+  const dragLabel = (() => {
+    if (!dragState) return '';
+    const parts: string[] = [];
+    if (dragState.throttle > 0.08) parts.push(`GAS ${Math.round(dragState.throttle * 100)}%`);
+    else if (dragState.brake > 0.08) parts.push(`BRK ${Math.round(dragState.brake * 100)}%`);
+    if (dragState.steer > 0.08) parts.push(`L ${Math.round(dragState.steer * 100)}%`);
+    else if (dragState.steer < -0.08) parts.push(`R ${Math.round(-dragState.steer * 100)}%`);
+    return parts.length > 0 ? parts.join(' · ') : 'DRAG ↑↓←→';
+  })();
+
   return (
     <div className="fixed inset-0 pointer-events-none z-20 flex flex-col justify-between safe-pad-hud overflow-hidden">
+      {/* Hybrid Touch-Drag Driving Surface (sits BEHIND all HUD buttons so buttons & screen touch work together!) */}
+      {isTouchDevice && touchDragEnabled && (
+        <div
+          data-testid="touch-drag-surface"
+          aria-label="Touch drag to steer and control speed"
+          onPointerDown={handleDragStart}
+          onPointerMove={handleDragMove}
+          onPointerUp={handleDragEnd}
+          onPointerCancel={handleDragEnd}
+          onLostPointerCapture={handleDragEnd}
+          className="fixed inset-0 z-0 pointer-events-auto touch-none select-none"
+        />
+      )}
+
+      {/* Floating Virtual Thumbstick Visual (only shown while dragging) */}
+      {isTouchDevice && touchDragEnabled && dragState && (
+        <div
+          data-testid="touch-drag-joystick"
+          className="fixed z-10 pointer-events-none -translate-x-1/2 -translate-y-1/2"
+          style={{ left: dragState.startX, top: dragState.startY }}
+        >
+          <div
+            className="absolute left-1/2 -translate-x-1/2 -top-7 px-2 py-0.5 rounded-sm bg-[#090b10]/85 border border-white/15 text-[10px] font-mono-num font-bold whitespace-nowrap tracking-wider"
+            style={{ color: dragState.brake > 0.08 ? '#f87171' : accentHex }}
+          >
+            {dragLabel}
+          </div>
+          <div
+            className="relative w-32 h-32 rounded-full bg-[#090b10]/38 border-2 flex items-center justify-center"
+            style={{ borderColor: `${accentHex}aa` }}
+          >
+            <span className="absolute top-1.5 text-[9px] font-bold" style={{ color: dragState.throttle > 0.08 ? accentHex : 'rgba(248,250,252,0.45)' }}>▲</span>
+            <span className="absolute bottom-1.5 text-[9px] font-bold" style={{ color: dragState.brake > 0.08 ? '#f87171' : 'rgba(248,250,252,0.45)' }}>▼</span>
+            <span className="absolute left-2 text-xs font-bold" style={{ color: dragState.steer > 0.08 ? accentHex : 'rgba(248,250,252,0.45)' }}>‹</span>
+            <span className="absolute right-2 text-xs font-bold" style={{ color: dragState.steer < -0.08 ? accentHex : 'rgba(248,250,252,0.45)' }}>›</span>
+            <div
+              className="w-12 h-12 rounded-full border-2 shadow-lg"
+              style={{
+                transform: `translate3d(${dragState.knobX}px, ${dragState.knobY}px, 0)`,
+                backgroundColor: `${accentHex}66`,
+                borderColor: accentHex,
+              }}
+            />
+          </div>
+        </div>
+      )}
+
       {/* Damage red edge flash in Battle mode */}
       {hud.isBattle && hud.damageFlash > 0.02 && (
         <div
-          className="fixed inset-0 pointer-events-none border-[8px] sm:border-[10px] border-red-600/80"
+          className="fixed inset-0 z-10 pointer-events-none border-[8px] sm:border-[10px] border-red-600/80"
           style={{ opacity: Math.min(1, hud.damageFlash) }}
         />
       )}
       {/* Top Perimeter Row */}
-      <div className="flex items-start justify-between gap-2 sm:gap-4 min-w-0">
+      <div className="relative z-20 flex items-start justify-between gap-2 sm:gap-4 min-w-0">
         {/* Top-Left: Position, Lap, Timer, Grip */}
         <div className="flex flex-col gap-1 bg-[#090b10]/84 border border-white/10 px-2.5 sm:px-4 py-1.5 sm:py-3 rounded-sm shrink-0">
           <div className="flex items-baseline gap-2.5 sm:gap-4">
@@ -218,7 +377,7 @@ export function RacingHud({
 
           {/* Portrait phone compact speed badge so bottom stays 100% free for steering & pedals */}
           {isTouchDevice && (
-            <div className="sm:hidden flex items-baseline gap-2 bg-[#090b10]/84 border border-white/12 px-2.5 py-1 rounded-sm">
+            <div className="sm:hidden flex items-baseline gap-1.5 bg-[#090b10]/84 border border-white/12 px-2.5 py-1 rounded-sm">
               <span className="font-display font-extrabold text-2xl leading-none text-white font-mono-num">
                 {displaySpeed}
               </span>
@@ -226,6 +385,11 @@ export function RacingHud({
               <span className="text-xs font-bold font-mono-num" style={{ color: accentHex }}>
                 G{hud.gear === -1 ? 'R' : hud.gear}
               </span>
+              {hud.turboPsi > 1 && (
+                <span className="text-[9px] font-bold font-mono-num text-cyan-300">
+                  {Math.round(hud.turboPsi)}PSI
+                </span>
+              )}
             </div>
           )}
 
@@ -306,8 +470,17 @@ export function RacingHud({
         )}
       </div>
 
+      {/* Quiet hint for touch-drag driving on Android/tablets */}
+      {isTouchDevice && touchDragEnabled && !dragState && hud.countdown <= 0 && (
+        <div className="relative z-10 flex justify-center pointer-events-none mb-0.5">
+          <span className="text-[9px] sm:text-[10px] font-medium tracking-[0.12em] text-slate-200/75 hud-text-shadow">
+            {t(language, 'touch_drag_hud_hint')}
+          </span>
+        </div>
+      )}
+
       {/* Bottom Perimeter Row */}
-      <div className="flex items-end justify-between gap-2 sm:gap-4 min-w-0">
+      <div className="relative z-20 flex items-end justify-between gap-2 sm:gap-4 min-w-0">
         {/* Bottom-Left: Mobile / Touch Controls OR quiet key hint + Battle Weapon Dock */}
         <div className="flex flex-col gap-1.5 sm:gap-2 shrink-0">
           {hud.isBattle && (
@@ -514,8 +687,29 @@ export function RacingHud({
                 </div>
               </div>
             )}
-            {/* Nitro Bar */}
+            {/* Turbo Boost Bar (live PSI) */}
             <div className="mt-2 flex items-center gap-2">
+              <span className="text-[9px] font-semibold tracking-[0.14em] text-amber-300 w-7">TRB</span>
+              <div className="flex-1 h-2 bg-white/10 overflow-hidden">
+                <div
+                  className="h-full transition-[width] duration-75"
+                  style={{
+                    width: `${Math.max(0, Math.min(100, (hud.turboPsi / Math.max(1, hud.turboPsiMax)) * 100))}%`,
+                    backgroundColor:
+                      hud.turboPsi >= hud.turboPsiMax * 0.85
+                        ? '#f97316'
+                        : hud.nitroActive
+                        ? '#22d3ee'
+                        : accentHex,
+                  }}
+                />
+              </div>
+              <span className="text-[9px] font-mono-num text-slate-300 w-10 text-right">
+                {Math.round(hud.turboPsi)}PSI
+              </span>
+            </div>
+            {/* Nitro Bar */}
+            <div className="mt-1.5 flex items-center gap-2">
               <span className="text-[9px] font-semibold tracking-[0.18em] text-sky-300 w-7">N2O</span>
               <div className="flex-1 h-2 bg-white/10 overflow-hidden">
                 <div
@@ -523,6 +717,9 @@ export function RacingHud({
                   style={{ width: `${hud.nitro}%`, backgroundColor: hud.nitroActive ? accentHex : '#38bdf8' }}
                 />
               </div>
+              <span className="text-[9px] font-mono-num text-slate-400 w-10 text-right">
+                {hud.nitro}%
+              </span>
             </div>
           </div>
         </div>

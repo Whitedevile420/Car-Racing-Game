@@ -4,6 +4,7 @@ import type {
   CameraMode,
   CarCustomization,
   CarId,
+  CarStats,
   GameScreen,
   GameSettings,
   HudSnapshot,
@@ -210,6 +211,7 @@ export class ApexEngine {
 
   private keysHeld = new Set<string>();
   private touchInput: Partial<CarInput> = {};
+  private touchDragInput: Partial<CarInput> = {};
   private touchCombat = { fire: false, rocket: false, ram: false };
 
   // Battle / GTA-style combat state
@@ -374,6 +376,7 @@ export class ApexEngine {
     this.onBlurBound = () => {
       this.keysHeld.clear();
       this.touchInput = {};
+      this.touchDragInput = {};
     };
     this.onPointerDownBound = (e) => {
       this.audio.unlock();
@@ -831,6 +834,7 @@ export class ApexEngine {
     if (mode === 'title') {
       this.keysHeld.clear();
       this.touchInput = {};
+      this.touchDragInput = {};
       this.touchCombat = { fire: false, rocket: false, ram: false };
       this.clearCombatObjects();
       this.playerState = this.createSpawnState(0);
@@ -845,6 +849,7 @@ export class ApexEngine {
     } else if (mode === 'paused' && prev === 'playing') {
       this.keysHeld.clear();
       this.touchInput = {};
+      this.touchDragInput = {};
       this.audio.setMusicMode('menu');
       this.audio.updateTelemetry({ active: false, rpmRatio: 0, speedKmh: 0, gear: 1, throttle: false, slipAngleDeg: 0, wetness: 0, nitroActive: false, isRain: false });
     } else if (mode === 'gameover') {
@@ -864,6 +869,7 @@ export class ApexEngine {
     this.currentUpgrades = { ...upgrades };
     this.keysHeld.clear();
     this.touchInput = {};
+    this.touchDragInput = {};
     this.touchCombat = { fire: false, rocket: false, ram: false };
 
     // Reset combat stats (scaled by Garage combat upgrades)
@@ -911,6 +917,15 @@ export class ApexEngine {
   public setTouchInput(patch: Partial<CarInput>) {
     this.audio.unlock();
     this.touchInput = { ...this.touchInput, ...patch };
+  }
+
+  public setTouchDragInput(patch: Partial<CarInput> | null) {
+    this.audio.unlock();
+    if (!patch) {
+      this.touchDragInput = {};
+      return;
+    }
+    this.touchDragInput = { ...this.touchDragInput, ...patch };
   }
 
   public setRemoteCarState(remote: MpRemoteCarState) {
@@ -978,9 +993,13 @@ export class ApexEngine {
     const handbrakeKey = this.keysHeld.has('Space');
 
     const keySteer = leftKey - rightKey;
+    const btnSteer = this.touchInput.steer || 0;
+    const dragSteer = this.touchDragInput.steer || 0;
     const rawSteer =
-      Math.abs(this.touchInput.steer || 0) > 0.05
-        ? this.touchInput.steer!
+      Math.abs(btnSteer) > 0.05
+        ? btnSteer
+        : Math.abs(dragSteer) > 0.05
+        ? dragSteer
         : Math.abs(keySteer) > 0.05
         ? keySteer
         : this.settings.tiltSteering
@@ -988,11 +1007,16 @@ export class ApexEngine {
         : 0;
     const steer = Math.max(-1, Math.min(1, rawSteer * this.settings.steeringSensitivity));
 
-    const brake = Math.max(brakeKey, this.touchInput.brake || 0);
+    const brake = Math.max(brakeKey, this.touchInput.brake || 0, this.touchDragInput.brake || 0);
     const autoThrottle = this.settings.autoAccelerate && brake < 0.1 ? 1 : 0;
 
     return {
-      throttle: Math.max(throttleKey, this.touchInput.throttle || 0, autoThrottle),
+      throttle: Math.max(
+        throttleKey,
+        this.touchInput.throttle || 0,
+        this.touchDragInput.throttle || 0,
+        autoThrottle
+      ),
       brake,
       steer,
       handbrake: Boolean(handbrakeKey || this.touchInput.handbrake),
@@ -1405,7 +1429,7 @@ export class ApexEngine {
   private stepOpenArenaCar(
     st: CarPhysicsState,
     input: CarInput,
-    stats: ReturnType<typeof getEffectiveCarStats>,
+    stats: CarStats,
     weather: (typeof WEATHER_BY_ID)[WeatherId],
     dtRaw: number,
     isPlayer: boolean,
@@ -1424,14 +1448,31 @@ export class ApexEngine {
     let vFwd = st.vx * fwdX + st.vz * fwdZ;
     let vLat = st.vx * rightX + st.vz * rightZ;
 
+    const turboMax = stats.turboPsiMax ?? 12;
+    const nitroPower = stats.nitroPower ?? 16.5;
+    const nitroDrainMult = stats.nitroDrainMult ?? 1.0;
+    const nitroRegenMult = stats.nitroRegenMult ?? 1.0;
+    const nitroTopMult = stats.nitroTopSpeedMult ?? 1.2;
+
     const canNitro = input.nitro && st.nitro > 2 && input.throttle > 0.1 && vFwd > 5;
     st.nitroActive = canNitro;
     st.nitro = canNitro
-      ? Math.max(0, st.nitro - 26 * dt)
-      : Math.min(100, st.nitro + (st.drifting ? 18 : 7.5) * dt);
+      ? Math.max(0, st.nitro - 26 * nitroDrainMult * dt)
+      : Math.min(100, st.nitro + (st.drifting ? 18 : 7.5) * nitroRegenMult * dt);
 
-    const maxSpeedMs = (stats.topSpeed / 3.6) * (canNitro ? 1.16 : 0.92);
-    const engineAccel = stats.accel * (1 - Math.max(0, vFwd) / (maxSpeedMs * 1.2)) + (canNitro ? 14 : 0);
+    const targetPsi =
+      input.throttle > 0.12 && vFwd > 3
+        ? turboMax * Math.min(1, 0.25 + st.rpmRatio * 0.72 + (canNitro ? 0.35 : 0))
+        : 0;
+    const curPsi = st.turboPsi ?? 0;
+    const spoolRate = targetPsi > curPsi ? 5.0 : 7.5;
+    st.turboPsi = curPsi + (targetPsi - curPsi) * (1 - Math.exp(-spoolRate * dt));
+    const turboRatio = turboMax > 0 ? Math.min(1, st.turboPsi / turboMax) : 0;
+    const turboSurge = turboRatio * (turboMax * 0.18);
+
+    const maxSpeedMs = (stats.topSpeed / 3.6) * (canNitro ? nitroTopMult : 1.04 + turboRatio * 0.04);
+    const engineAccel =
+      stats.accel * (1 - Math.max(0, vFwd) / (maxSpeedMs * 1.2)) + turboSurge + (canNitro ? nitroPower : 0);
     if (input.throttle > 0.01) {
       vFwd += input.throttle * engineAccel * Math.max(0.8, weather.gripMultiplier) * dt;
     }
@@ -1983,12 +2024,15 @@ export class ApexEngine {
     const gapSec = leader && !leader.isPlayer ? Math.max(0.1, (leader.progress - this.playerState.totalProgress) * 34) : 0;
     const weather = WEATHER_BY_ID[this.currentWeatherId];
 
+    const playerStats = getEffectiveCarStats(this.currentCarId, this.currentUpgrades);
     this.callbacks.onHudUpdate({
       speedKmh: Math.round(this.playerState.speedKmh),
       rpmRatio: this.playerState.rpmRatio,
       gear: this.playerState.gear,
       nitro: Math.round(this.playerState.nitro),
       nitroActive: this.playerState.nitroActive,
+      turboPsi: Number((this.playerState.turboPsi ?? 0).toFixed(1)),
+      turboPsiMax: Math.round(playerStats.turboPsiMax),
       position: pos || 1,
       totalRacers: standings.length,
       lap: Math.min(this.raceConfig.laps, this.playerState.lap),

@@ -49,6 +49,7 @@ export interface GameSettings {
   raceAiSkill: number; // 0.72..1.04
   plateText: string;
   autoAccelerate: boolean;
+  touchDragDrive: boolean;
   tiltSteering: boolean;
   serverUrl: string;
   language: LanguageId;
@@ -69,6 +70,11 @@ export interface CarStats {
   braking: number; // deceleration multiplier
   grip: number; // base lateral grip 0.8..1.25
   driftFactor: number; // slip retention
+  turboPsiMax?: number; // peak boost pressure (PSI)
+  nitroPower?: number; // extra nitro accel (m/s^2)
+  nitroDrainMult?: number; // drain multiplier (lower lasts longer)
+  nitroRegenMult?: number; // recharge multiplier
+  nitroTopSpeedMult?: number; // peak speed multiplier while boosting
 }
 
 export interface CarSpec {
@@ -99,13 +105,15 @@ export interface CarCustomization {
 }
 
 export interface UpgradeLevels {
-  engine: number; // 0..3
-  turbo: number; // 0..3
-  tires: number; // 0..3
-  brakes: number; // 0..3
-  armor: number; // 0..3
-  weapons: number; // 0..3
-  rockets: number; // 0..3
+  engine: number; // 0..5
+  turbo: number; // 0..5
+  tires: number; // 0..5
+  brakes: number; // 0..5
+  ecu?: number; // 0..5 (advanced aero/ECU tune)
+  nitroCore?: number; // 0..5 (advanced nitro & turbo boost core)
+  armor: number; // 0..5
+  weapons: number; // 0..5
+  rockets: number; // 0..5
 }
 
 export interface TrackSpec {
@@ -280,6 +288,8 @@ export interface HudSnapshot {
   gear: number; // -1 R, 0 N, 1..7
   nitro: number; // 0..100
   nitroActive: boolean;
+  turboPsi: number; // current turbo boost pressure (PSI)
+  turboPsiMax: number; // max turbo boost pressure (PSI)
   position: number;
   totalRacers: number;
   lap: number;
